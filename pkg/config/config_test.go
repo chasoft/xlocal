@@ -106,7 +106,7 @@ func TestImport(t *testing.T) {
 func TestMultiRouteRoundtripAndCaddyfile(t *testing.T) {
 	t.Parallel()
 
-	tmpPath := filepath.Join(t.TempDir(), "localias.yaml")
+	tmpPath := filepath.Join(t.TempDir(), "xlocal.yaml")
 	cfg := &Config{
 		Path: tmpPath,
 		Entries: []Entry{

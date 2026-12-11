@@ -7,8 +7,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/peterldowns/localias/cmd/localias/shared"
-	"github.com/peterldowns/localias/pkg/config"
+	"github.com/chasoft/xlocal/cmd/xlocal/shared"
+	"github.com/chasoft/xlocal/pkg/config"
 )
 
 var setFlags struct { //nolint:gochecknoglobals
@@ -25,24 +25,24 @@ var setCmd = &cobra.Command{ //nolint:gochecknoglobals
 	Example: shared.Example(`
 # Add secure aliases (automatically upgrade http:// requests to https://)
 ## alias https://secure-explicit.test to 127.0.0.1:9001
-localias set https://secure-explicit.test 9001
+xlocal set https://secure-explicit.test 9001
 ## alias https://secure-implicit.test to 127.0.0.1:9002 and reload immediately
-localias set secure-implicit.test 9002 --reload
+xlocal set secure-implicit.test 9002 --reload
 
 # Add insecure aliases (only support http:// requests)
 ## alias http://not-secure.test to 127.0.0.1:9003
-localias set http://not-secure.test 9003
+xlocal set http://not-secure.test 9003
 
 # Multi-service path routing under one domain:
 # Route / -> 5173 and /api/* -> 8080
-localias set anh.go 5173 --route /api/*=8080 --reload
+xlocal set anh.go 5173 --route /api/*=8080 --reload
 # Or add a path route onto an existing alias:
-localias set anh.go/api/* 8080 --reload
+xlocal set anh.go/api/* 8080 --reload
 
 # Alternative forms
-localias set example.test 9001
-localias set -a example.test -p 9001
-localias set --alias example.test --port 9001
+xlocal set example.test 9001
+xlocal set -a example.test -p 9001
+xlocal set --alias example.test --port 9001
 	`),
 	RunE: setImpl,
 }
@@ -65,7 +65,7 @@ func setImpl(cmd *cobra.Command, args []string) error {
 
 	cfg := shared.Config()
 
-	// Support shorthand `localias set anh.go/api/* 8080`
+	// Support shorthand `xlocal set anh.go/api/* 8080`
 	baseAlias, inlinePath := splitAliasPath(alias)
 	if inlinePath != "" {
 		updated := cfg.SetRoute(baseAlias, inlinePath, port)

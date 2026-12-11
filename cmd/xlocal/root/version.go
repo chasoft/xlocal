@@ -5,7 +5,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/peterldowns/localias/cmd/localias/shared"
+	"github.com/chasoft/xlocal/cmd/xlocal/shared"
 )
 
 func versionImpl(_ *cobra.Command, _ []string) error {

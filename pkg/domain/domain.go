@@ -165,13 +165,13 @@ func Parse(raw string) (string, string, error) {
 	return scheme, host, nil
 }
 
-// ValidateAlias checks whether raw is a syntactically valid localias alias.
+// ValidateAlias checks whether raw is a syntactically valid xlocal alias.
 func ValidateAlias(raw string) error {
 	_, _, err := Parse(raw)
 	return err
 }
 
-// NormalizeAlias returns the canonical alias string stored in localias.yaml.
+// NormalizeAlias returns the canonical alias string stored in xlocal.yaml.
 // Secure (https) aliases omit the scheme prefix; http-only aliases keep "http://".
 func NormalizeAlias(raw string, secure bool) (string, error) {
 	_, host, err := Parse(raw)

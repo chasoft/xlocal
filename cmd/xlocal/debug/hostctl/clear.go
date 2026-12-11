@@ -3,7 +3,7 @@ package hostctl
 import (
 	"github.com/spf13/cobra"
 
-	"github.com/peterldowns/localias/cmd/localias/shared"
+	"github.com/chasoft/xlocal/cmd/xlocal/shared"
 )
 
 func clearImpl(_ *cobra.Command, _ []string) error {
@@ -20,7 +20,7 @@ func clearImpl(_ *cobra.Command, _ []string) error {
 var clearCmd = &cobra.Command{ //nolint:gochecknoglobals
 	Use:     "clear",
 	Aliases: []string{"delete", "remove"},
-	Short:   "clear all localias-managed entries from the host file(s)",
+	Short:   "clear all xlocal-managed entries from the host file(s)",
 	RunE:    clearImpl,
 }
 

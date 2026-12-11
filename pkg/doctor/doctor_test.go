@@ -6,9 +6,9 @@ import (
 
 	"github.com/peterldowns/testy/assert"
 
-	"github.com/peterldowns/localias/pkg/config"
-	"github.com/peterldowns/localias/pkg/hostctl"
-	"github.com/peterldowns/localias/pkg/sys"
+	"github.com/chasoft/xlocal/pkg/config"
+	"github.com/chasoft/xlocal/pkg/hostctl"
+	"github.com/chasoft/xlocal/pkg/sys"
 )
 
 func TestDiffHosts(t *testing.T) {
@@ -57,12 +57,12 @@ func TestTroubleshootingTopicsPrefilled(t *testing.T) {
 	t.Parallel()
 
 	cfg := &config.Config{
-		Path: "/tmp/localias.yaml",
+		Path: "/tmp/xlocal.yaml",
 		Entries: []config.Entry{
 			{Alias: "anh.go", Port: 3512},
 		},
 	}
-	topics := TroubleshootingTopics(cfg, sys.EnvInfo{OS: "linux", ExecutablePath: "/usr/local/bin/localias"})
+	topics := TroubleshootingTopics(cfg, sys.EnvInfo{OS: "linux", ExecutablePath: "/usr/local/bin/xlocal"})
 	assert.True(t, len(topics) >= 6)
 
 	var foundVite bool

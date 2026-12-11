@@ -166,7 +166,7 @@ formatters:
   settings:
     goimports:
       local-prefixes:
-        - github.com/peterldowns/localias
+        - github.com/chasoft/xlocal
   exclusions:
     generated: lax
     paths:

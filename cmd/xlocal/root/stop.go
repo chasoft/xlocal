@@ -5,7 +5,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/peterldowns/localias/pkg/daemon"
+	"github.com/chasoft/xlocal/pkg/daemon"
 )
 
 var stopCmd = &cobra.Command{ //nolint:gochecknoglobals

@@ -11,7 +11,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/peterldowns/localias/pkg/domain"
+	"github.com/chasoft/xlocal/pkg/domain"
 )
 
 // ProbeResult captures end-to-end verification results for a configured alias.

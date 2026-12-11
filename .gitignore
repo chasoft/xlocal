@@ -25,7 +25,7 @@ tmp/
 **/.DS_Store
 
 # configfile
-.localias.yaml
+.xlocal.yaml
 
 # used while testing
 index.html

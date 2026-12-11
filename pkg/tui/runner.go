@@ -5,11 +5,11 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/peterldowns/localias/pkg/config"
-	"github.com/peterldowns/localias/pkg/doctor"
-	"github.com/peterldowns/localias/pkg/domain"
-	"github.com/peterldowns/localias/pkg/hostctl"
-	"github.com/peterldowns/localias/pkg/sys"
+	"github.com/chasoft/xlocal/pkg/config"
+	"github.com/chasoft/xlocal/pkg/doctor"
+	"github.com/chasoft/xlocal/pkg/domain"
+	"github.com/chasoft/xlocal/pkg/hostctl"
+	"github.com/chasoft/xlocal/pkg/sys"
 )
 
 // AppOptions wires config loading and hostctl access into the TUI without circular imports.
@@ -19,7 +19,7 @@ type AppOptions struct {
 	HostController func() hostctl.Controller
 }
 
-// RunAuto is the smart entrypoint for bare `localias` in an interactive terminal.
+// RunAuto is the smart entrypoint for bare `xlocal` in an interactive terminal.
 // On first run (missing Linux setcap, or no aliases while daemon is stopped), it launches
 // the guided Setup Wizard first and then opens the Dashboard.
 func RunAuto(opts AppOptions) error {

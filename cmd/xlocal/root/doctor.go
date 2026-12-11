@@ -5,10 +5,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/peterldowns/localias/cmd/localias/shared"
-	"github.com/peterldowns/localias/pkg/doctor"
-	"github.com/peterldowns/localias/pkg/sys"
-	"github.com/peterldowns/localias/pkg/tui"
+	"github.com/chasoft/xlocal/cmd/xlocal/shared"
+	"github.com/chasoft/xlocal/pkg/doctor"
+	"github.com/chasoft/xlocal/pkg/sys"
+	"github.com/chasoft/xlocal/pkg/tui"
 )
 
 var doctorFlags struct { //nolint:gochecknoglobals

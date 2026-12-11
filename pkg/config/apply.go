@@ -3,7 +3,7 @@ package config
 import (
 	"github.com/caddyserver/caddy/v2/caddyconfig/httpcaddyfile"
 
-	"github.com/peterldowns/localias/pkg/hostctl"
+	"github.com/chasoft/xlocal/pkg/hostctl"
 )
 
 func Apply(hctl hostctl.Controller, cfg *Config) error {

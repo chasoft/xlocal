@@ -36,7 +36,7 @@ func TestWriteWindowsHosts(t *testing.T) {
 }
 
 func TestInstallCert(t *testing.T) {
-	path := "/home/pd/.local/state/localias/caddy/pki/authorities/local/root.crt"
+	path := "/home/pd/.local/state/xlocal/caddy/pki/authorities/local/root.crt"
 	err := InstallCert(path)
 	assert.NoError(t, err)
 }

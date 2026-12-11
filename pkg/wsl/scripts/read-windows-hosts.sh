@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # powershell.exe will consume STDIN, which it inherits from this script,
-# automatically.  when this script is embedded inside the localias binary, it is
+# automatically.  when this script is embedded inside the xlocal binary, it is
 # executed by being passed via STDIN to the bash program. If we don't use
 # </dev/null inside the powershell.exe subshell, powershell.exe will "eat" the
 # rest of this script and bash will have nothing else to execute.

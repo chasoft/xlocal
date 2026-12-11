@@ -10,7 +10,7 @@ import (
 	"github.com/hashicorp/mdns"
 	"github.com/miekg/dns"
 
-	"github.com/peterldowns/localias/pkg/config"
+	"github.com/chasoft/xlocal/pkg/config"
 )
 
 // multiservice implements the mdns.Zone interface, and will respond to dns
@@ -91,8 +91,8 @@ func newMDNSServer(entries []config.Entry) (*mdns.Server, error) {
 			// since this machine is where Caddy and where the service is
 			// actually running.
 			baseIPs,
-			// Just for fun, include a TXT record giving Localias credit.
-			[]string{ehost + " @ " + hostname + " via localias"},
+			// Just for fun, include a TXT record giving xlocal credit.
+			[]string{ehost + " @ " + hostname + " via xlocal"},
 			// nil,
 		)
 		if err != nil {

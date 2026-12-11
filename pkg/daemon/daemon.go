@@ -7,8 +7,8 @@ import (
 	"github.com/adrg/xdg"
 	godaemon "github.com/sevlyar/go-daemon"
 
-	"github.com/peterldowns/localias/pkg/config"
-	"github.com/peterldowns/localias/pkg/server"
+	"github.com/chasoft/xlocal/pkg/config"
+	"github.com/chasoft/xlocal/pkg/server"
 )
 
 // Start will fork a daemon process that loops until it receives
@@ -82,8 +82,8 @@ func isIgnorableError(err error) bool {
 // daemonContext returns a consistent go-daemon context that is used to control
 // the daemon process.
 func daemonContext() *godaemon.Context {
-	logFile, _ := xdg.StateFile("localias/daemon.log")
-	pidFile, _ := xdg.StateFile("localias/daemon.pid")
+	logFile, _ := xdg.StateFile("xlocal/daemon.log")
+	pidFile, _ := xdg.StateFile("xlocal/daemon.pid")
 	return &godaemon.Context{
 		LogFileName: logFile,
 		LogFilePerm: 0o644,

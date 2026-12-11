@@ -5,9 +5,9 @@ import (
 
 	"github.com/fatih/color"
 
-	"github.com/peterldowns/localias/pkg/config"
-	"github.com/peterldowns/localias/pkg/hostctl"
-	"github.com/peterldowns/localias/pkg/wsl"
+	"github.com/chasoft/xlocal/pkg/config"
+	"github.com/chasoft/xlocal/pkg/hostctl"
+	"github.com/chasoft/xlocal/pkg/wsl"
 )
 
 // These will be set at build time with ldflags, see Justfile for how they're
@@ -42,7 +42,7 @@ func Config() *config.Config {
 }
 
 func Controller() hostctl.Controller {
-	name := "localias"
+	name := "xlocal"
 	// On WSL/Mac/Linux, we're always going to need to edit /etc/hosts.
 	etcHostController := hostctl.NewFileController(
 		"/etc/hosts",

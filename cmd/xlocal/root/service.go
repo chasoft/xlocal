@@ -5,9 +5,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/peterldowns/localias/cmd/localias/shared"
-	"github.com/peterldowns/localias/pkg/service"
-	"github.com/peterldowns/localias/pkg/sys"
+	"github.com/chasoft/xlocal/cmd/xlocal/shared"
+	"github.com/chasoft/xlocal/pkg/service"
+	"github.com/chasoft/xlocal/pkg/sys"
 )
 
 var serviceCmd = &cobra.Command{ //nolint:gochecknoglobals

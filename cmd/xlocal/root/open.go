@@ -4,12 +4,12 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/charmbracelet/huh"
 	"github.com/spf13/cobra"
 
-	"github.com/peterldowns/localias/cmd/localias/shared"
-	"github.com/peterldowns/localias/pkg/domain"
-	"github.com/peterldowns/localias/pkg/sys"
+	"github.com/chasoft/xlocal/cmd/xlocal/shared"
+	"github.com/chasoft/xlocal/pkg/domain"
+	"github.com/chasoft/xlocal/pkg/sys"
+	"github.com/chasoft/xlocal/pkg/tui"
 )
 
 var openCmd = &cobra.Command{ //nolint:gochecknoglobals
@@ -27,31 +27,19 @@ var openCmd = &cobra.Command{ //nolint:gochecknoglobals
 				return err
 			}
 			if len(cfg.Entries) == 0 {
-				return errors.New("no aliases configured yet (run `localias setup` or `localias set <alias> <port>`)")
+				return errors.New("no aliases configured yet (run `xlocal setup` or `xlocal set <alias> <port>`)")
 			}
 			if len(cfg.Entries) == 1 || !sys.IsTTY() {
 				alias = cfg.Entries[0].Alias
 			} else {
-				selected := 0
-				opts := make([]huh.Option[int], 0, len(cfg.Entries))
-				for i, e := range cfg.Entries {
-					opts = append(opts, huh.NewOption(fmt.Sprintf("%-28s -> %s", domain.DisplayURL(e.Alias), e.TargetDisplay()), i))
-				}
-				form := huh.NewForm(
-					huh.NewGroup(
-						huh.NewSelect[int]().
-							Title("Open which local alias in your browser?").
-							Options(opts...).
-							Value(&selected),
-					),
-				).WithTheme(huh.ThemeCharm())
-				if err := form.Run(); err != nil {
-					if errors.Is(err, huh.ErrUserAborted) {
-						return nil
-					}
+				picked, canceled, err := tui.RunOpenPicker(cfg.Entries)
+				if err != nil {
 					return err
 				}
-				alias = cfg.Entries[selected].Alias
+				if canceled {
+					return nil
+				}
+				alias = picked
 			}
 		}
 

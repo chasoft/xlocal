@@ -8,13 +8,14 @@ import (
 
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
-	"github.com/peterldowns/localias/pkg/config"
-	"github.com/peterldowns/localias/pkg/daemon"
-	"github.com/peterldowns/localias/pkg/doctor"
-	"github.com/peterldowns/localias/pkg/domain"
-	"github.com/peterldowns/localias/pkg/service"
-	"github.com/peterldowns/localias/pkg/sys"
+	"github.com/chasoft/xlocal/pkg/config"
+	"github.com/chasoft/xlocal/pkg/daemon"
+	"github.com/chasoft/xlocal/pkg/doctor"
+	"github.com/chasoft/xlocal/pkg/domain"
+	"github.com/chasoft/xlocal/pkg/service"
+	"github.com/chasoft/xlocal/pkg/sys"
 )
 
 // Tab identifies one of the four top-level TUI tabs.
@@ -288,6 +289,12 @@ func (m appModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch key {
 	case "ctrl+c", "q":
 		return m, tea.Quit
+	case "esc":
+		if m.tab != TabAliases {
+			m.tab = TabAliases
+			return m, nil
+		}
+		return m, nil
 	case "1":
 		m.tab = TabAliases
 		return m, nil
@@ -474,7 +481,7 @@ func (m appModel) toggleDaemon() (tea.Model, tea.Cmd) {
 			if err := daemon.Kill(); err != nil {
 				return toastMsg{text: "Failed to stop daemon: " + err.Error(), isError: true}
 			}
-			return toastMsg{text: "✓ Stopped localias daemon"}
+			return toastMsg{text: "✓ Stopped xlocal daemon"}
 		}
 	}
 	if m.report.ServiceActive {
@@ -502,7 +509,7 @@ func (m appModel) runDoctorFix(c doctor.Check) (tea.Model, tea.Cmd) {
 	case doctor.FixSyncHosts:
 		return m.execSelf("Synced /etc/hosts & reloaded proxy", "start")
 	case doctor.FixInstallWSLCert:
-		return m.execSelf("Installed Localias Root CA into Windows", "debug", "cert", "--install")
+		return m.execSelf("Installed xlocal Root CA into Windows", "debug", "cert", "--install")
 	case doctor.FixFirefoxTrust:
 		ff := sys.CheckFirefoxTrust()
 		cmd, err := sys.FirefoxPolicyInstallCommand(ff.PolicyPath)
@@ -558,44 +565,57 @@ func (m appModel) entries() []config.Entry {
 
 func (m appModel) View() string {
 	width := m.width
+	height := m.height
 	if width <= 0 {
 		width = 96
 	}
+	if height <= 0 {
+		height = 28
+	}
 	innerWidth := maxInt(60, width-2)
 
-	var sections []string
-	sections = append(sections, m.renderHeader(innerWidth))
-	sections = append(sections, m.renderTabs())
+	topSection := lipgloss.JoinVertical(lipgloss.Left,
+		m.renderHeader(innerWidth),
+		m.renderTabs(),
+	)
 
-	if m.loading && m.cfg == nil {
-		sections = append(sections, panelStyle.Width(innerWidth).Render("Loading localias status & checking ports..."))
-	} else {
-		switch m.tab {
-		case TabAliases:
-			sections = append(sections, m.renderAliasesTab(innerWidth))
-		case TabDoctor:
-			sections = append(sections, m.renderDoctorTab(innerWidth))
-		case TabTroubleshoot:
-			sections = append(sections, m.renderTroubleshootTab(innerWidth))
-		case TabLogs:
-			sections = append(sections, m.renderLogsTab(innerWidth))
-		}
-	}
-
+	var bottomParts []string
 	if m.confirmDelete && len(m.entries()) > 0 {
 		target := m.entries()[m.aliasCursor]
-		prompt := warnStyle.Render(fmt.Sprintf("Delete alias %q (%s)?  [y] Yes, delete   [n] Cancel", target.Alias, target.TargetDisplay()))
-		sections = append(sections, panelStyle.Width(innerWidth).BorderForeground(colorWarn).Render(prompt))
+		prompt := warnStyle.Render(fmt.Sprintf("Delete alias %q (%s)?  [y] Yes, delete   [n/Esc] Cancel", target.Alias, target.TargetDisplay()))
+		bottomParts = append(bottomParts, panelStyle.Width(innerWidth).BorderForeground(colorWarn).Render(prompt))
 	} else if m.toast != "" {
 		style := okStyle
 		if m.toastError {
 			style = failStyle
 		}
-		sections = append(sections, " "+style.Render(m.toast))
+		bottomParts = append(bottomParts, " "+style.Render(m.toast))
+	}
+	bottomParts = append(bottomParts, renderScreenFooter(width, m.renderFooter()))
+	bottomSection := lipgloss.JoinVertical(lipgloss.Left, bottomParts...)
+
+	topH := lipgloss.Height(topSection)
+	botH := lipgloss.Height(bottomSection)
+	bodyH := maxInt(8, height-topH-botH)
+
+	var body string
+	if m.loading && m.cfg == nil {
+		body = panelStyle.Width(innerWidth).Height(maxInt(4, bodyH-2)).Render("Loading xlocal status & checking ports...")
+	} else {
+		switch m.tab {
+		case TabAliases:
+			body = m.renderAliasesTab(innerWidth, bodyH)
+		case TabDoctor:
+			body = m.renderDoctorTab(innerWidth, bodyH)
+		case TabTroubleshoot:
+			body = m.renderTroubleshootTab(innerWidth, bodyH)
+		case TabLogs:
+			body = m.renderLogsTab(innerWidth, bodyH)
+		}
 	}
 
-	sections = append(sections, m.renderFooter())
-	return strings.Join(sections, "\n")
+	bodyBox := lipgloss.Place(width, bodyH, lipgloss.Left, lipgloss.Top, body)
+	return lipgloss.JoinVertical(lipgloss.Left, topSection, bodyBox, bottomSection)
 }
 
 func (m appModel) renderHeader(width int) string {
@@ -637,7 +657,7 @@ func (m appModel) renderHeader(width int) string {
 		cfgPath = m.cfg.Path
 	}
 
-	topLine := titleStyle.Render("localias") + "  " + strings.Join(badges, " ")
+	topLine := titleStyle.Render("xlocal") + "  " + strings.Join(badges, " ")
 	subLine := subtitleStyle.Render("Config: " + cfgPath)
 	return panelStyle.Width(width).Render(topLine + "\n" + subLine)
 }
@@ -672,7 +692,7 @@ func (m appModel) renderTabs() string {
 	return " " + strings.Join(rendered, " ")
 }
 
-func (m appModel) renderAliasesTab(width int) string {
+func (m appModel) renderAliasesTab(width int, bodyH int) string {
 	entries := m.entries()
 	if len(entries) == 0 {
 		empty := strings.Join([]string{
@@ -681,15 +701,23 @@ func (m appModel) renderAliasesTab(width int) string {
 			"Press " + helpKeyStyle.Render("[a]") + " to add your first pretty HTTPS domain (with auto port detection),",
 			"or press " + helpKeyStyle.Render("[W]") + " to run the step-by-step Setup Wizard.",
 		}, "\n")
-		return panelStyle.Width(width).Padding(1, 2).Render(empty)
+		inner := lipgloss.Place(maxInt(40, width-4), maxInt(6, bodyH-4), lipgloss.Center, lipgloss.Center, empty)
+		return panelStyle.Width(width).Height(maxInt(6, bodyH-2)).Render(inner)
 	}
+
+	detailH := minInt(7, maxInt(4, bodyH/3))
+	tableH := maxInt(4, bodyH-detailH-4) // minus borders of both panels (2 each)
+	visibleRows := maxInt(1, tableH-2)   // minus header + separator
+
+	startIdx, endIdx := sliceWindow(m.aliasCursor, len(entries), visibleRows)
 
 	var rows []string
 	header := fmt.Sprintf("  %-32s %-25s %-14s %s", "URL", "TARGET", "UPSTREAM", "/ETC/HOSTS")
 	rows = append(rows, tableHeaderStyle.Render(header))
 	rows = append(rows, mutedStyle.Render(strings.Repeat("─", maxInt(40, width-4))))
 
-	for i, e := range entries {
+	for i := startIdx; i < endIdx; i++ {
+		e := entries[i]
 		url := domain.DisplayURL(e.Alias)
 		target := truncate(e.TargetDisplay(), 24)
 		upLabel, upStyled := entryUpstreamStatus(e, m.upstreams)
@@ -712,7 +740,7 @@ func (m appModel) renderAliasesTab(width int) string {
 		rows = append(rows, line)
 	}
 
-	tableBox := panelStyle.Width(width).Render(strings.Join(rows, "\n"))
+	tableBox := panelStyle.Width(width).Height(tableH).Render(strings.Join(rows, "\n"))
 
 	// Selected alias detail bar
 	sel := entries[m.aliasCursor]
@@ -752,22 +780,28 @@ func (m appModel) renderAliasesTab(width int) string {
 		detailLines = append(detailLines, warnStyle.Render("! Press [r] to sync /etc/hosts and reload the proxy so this domain resolves."))
 	}
 
-	detailBox := panelStyle.Width(width).Render(strings.Join(detailLines, "\n"))
-	return tableBox + "\n" + detailBox
+	detailBox := panelStyle.Width(width).Height(detailH).Render(strings.Join(detailLines, "\n"))
+	return lipgloss.JoinVertical(lipgloss.Left, tableBox, detailBox)
 }
 
-func (m appModel) renderDoctorTab(width int) string {
+func (m appModel) renderDoctorTab(width int, bodyH int) string {
 	checks := m.report.Checks
 	if len(checks) == 0 {
-		return panelStyle.Width(width).Render("Running diagnostics...")
+		return panelStyle.Width(width).Height(maxInt(4, bodyH-2)).Render("Running diagnostics...")
 	}
+
+	detailH := minInt(9, maxInt(5, bodyH/3))
+	listH := maxInt(5, bodyH-detailH-4)
+	visibleRows := maxInt(1, listH-2)
+	startIdx, endIdx := sliceWindow(m.doctorCursor, len(checks), visibleRows)
 
 	var rows []string
 	pass, warn, fail := m.report.Counts()
 	rows = append(rows, tableHeaderStyle.Render(fmt.Sprintf("  SYSTEM HEALTH · %d passed · %d warnings · %d failed", pass, warn, fail)))
 	rows = append(rows, mutedStyle.Render(strings.Repeat("─", maxInt(40, width-4))))
 
-	for i, c := range checks {
+	for i := startIdx; i < endIdx; i++ {
+		c := checks[i]
 		var sym string
 		switch c.Status {
 		case doctor.StatusPass:
@@ -794,7 +828,7 @@ func (m appModel) renderDoctorTab(width int) string {
 		}
 	}
 
-	listBox := panelStyle.Width(width).Render(strings.Join(rows, "\n"))
+	listBox := panelStyle.Width(width).Height(listH).Render(strings.Join(rows, "\n"))
 
 	sel := checks[m.doctorCursor]
 	var detail []string
@@ -809,26 +843,32 @@ func (m appModel) renderDoctorTab(width int) string {
 		detail = append(detail, "", okStyle.Render("Press [f] or [Enter] → "+sel.FixLabel))
 	}
 
-	detailBox := panelStyle.Width(width).Render(strings.Join(detail, "\n"))
-	return listBox + "\n" + detailBox
+	detailBox := panelStyle.Width(width).Height(detailH).Render(strings.Join(detail, "\n"))
+	return lipgloss.JoinVertical(lipgloss.Left, listBox, detailBox)
 }
 
-func (m appModel) renderTroubleshootTab(width int) string {
+func (m appModel) renderTroubleshootTab(width int, bodyH int) string {
 	if len(m.topics) == 0 {
-		return panelStyle.Width(width).Render("No troubleshooting topics loaded.")
+		return panelStyle.Width(width).Height(maxInt(4, bodyH-2)).Render("No troubleshooting topics loaded.")
 	}
+
+	listH := minInt(len(m.topics)+2, maxInt(5, bodyH/2-1))
+	detailH := maxInt(6, bodyH-listH-4)
+	visibleRows := maxInt(1, listH-2)
+	startIdx, endIdx := sliceWindow(m.guideCursor, len(m.topics), visibleRows)
 
 	var rows []string
 	rows = append(rows, tableHeaderStyle.Render("  COMMON GOTCHAS & FIXES (PRE-FILLED WITH YOUR ALIASES)"))
 	rows = append(rows, mutedStyle.Render(strings.Repeat("─", maxInt(40, width-4))))
-	for i, t := range m.topics {
+	for i := startIdx; i < endIdx; i++ {
+		t := m.topics[i]
 		if i == m.guideCursor {
 			rows = append(rows, selectedRowStyle.Width(width-4).Render("▸ "+t.Title))
 		} else {
 			rows = append(rows, "  "+t.Title)
 		}
 	}
-	listBox := panelStyle.Width(width).Render(strings.Join(rows, "\n"))
+	listBox := panelStyle.Width(width).Height(listH).Render(strings.Join(rows, "\n"))
 
 	sel := m.topics[m.guideCursor]
 	detail := strings.Join([]string{
@@ -840,18 +880,39 @@ func (m appModel) renderTroubleshootTab(width int) string {
 		okStyle.Render("Fix:"),
 		sel.Fix,
 	}, "\n")
-	detailBox := panelStyle.Width(width).Render(detail)
+	detailBox := panelStyle.Width(width).Height(detailH).Render(detail)
 
-	return listBox + "\n" + detailBox
+	return lipgloss.JoinVertical(lipgloss.Left, listBox, detailBox)
 }
 
-func (m appModel) renderLogsTab(width int) string {
+func (m appModel) renderLogsTab(width int, bodyH int) string {
 	header := tableHeaderStyle.Render("  DAEMON LOGS · " + sys.DaemonLogPath())
 	body := m.logText
 	if m.logReady {
-		body = m.logView.View()
+		vp := m.logView
+		vp.Height = maxInt(4, bodyH-4)
+		vp.Width = maxInt(40, width-4)
+		body = vp.View()
 	}
-	return panelStyle.Width(width).Render(header + "\n" + mutedStyle.Render(strings.Repeat("─", maxInt(40, width-4))) + "\n" + body)
+	return panelStyle.Width(width).Height(maxInt(6, bodyH-2)).Render(
+		header + "\n" + mutedStyle.Render(strings.Repeat("─", maxInt(40, width-4))) + "\n" + body,
+	)
+}
+
+func sliceWindow(cursor int, total int, maxRows int) (start int, end int) {
+	if total <= maxRows || maxRows <= 0 {
+		return 0, total
+	}
+	start = cursor - maxRows/2
+	if start < 0 {
+		start = 0
+	}
+	end = start + maxRows
+	if end > total {
+		end = total
+		start = maxInt(0, end-maxRows)
+	}
+	return start, end
 }
 
 func (m appModel) renderFooter() string {
@@ -877,12 +938,13 @@ func (m appModel) renderFooter() string {
 			{"f", "auto-fix"},
 			{"R", "re-check"},
 			{"W", "wizard"},
-			{"Tab", "tabs"},
+			{"Esc", "back"},
 			{"q", "quit"},
 		}
 	case TabTroubleshoot:
 		pairs = [][2]string{
 			{"↑/↓", "topic"},
+			{"Esc", "back"},
 			{"Tab", "tabs"},
 			{"q", "quit"},
 		}
@@ -891,7 +953,7 @@ func (m appModel) renderFooter() string {
 			{"↑/↓", "scroll"},
 			{"g/G", "top/bottom"},
 			{"R", "refresh"},
-			{"Tab", "tabs"},
+			{"Esc", "back"},
 			{"q", "quit"},
 		}
 	}
@@ -903,7 +965,7 @@ func (m appModel) renderFooter() string {
 	return " " + strings.Join(parts, "  ")
 }
 
-func entryUpstreamStatus(e config.Entry, upstreams map[int]bool) (string, string) {
+func entryUpstreamStatus(e config.Entry, upstreams map[int]bool) (label string, styled string) {
 	ports := e.Ports()
 	if len(ports) <= 1 {
 		up := len(ports) == 1 && upstreams[ports[0]]
@@ -918,7 +980,7 @@ func entryUpstreamStatus(e config.Entry, upstreams map[int]bool) (string, string
 			upCount++
 		}
 	}
-	label := fmt.Sprintf("● %d/%d up", upCount, len(ports))
+	label = fmt.Sprintf("● %d/%d up", upCount, len(ports))
 	switch upCount {
 	case len(ports):
 		return label, okStyle.Render(label)

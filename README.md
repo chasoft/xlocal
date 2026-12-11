@@ -1,247 +1,204 @@
-# 🏠 localias
+# xlocal
 
-![Latest Version](https://badgers.space/badge/latest%20version/v3.0.0/blueviolet?corner_radius=m)
-![Golang](https://badgers.space/badge/golang/1.24+/blue?corner_radius=m)
+![Go](https://badgers.space/badge/go/1.24+/blue?corner_radius=m)
+![License](https://badgers.space/badge/license/MIT/green?corner_radius=m)
 
-An all-in-one CLI & interactive TUI to manage pretty local HTTPS domains for development servers — without ports, manual `/etc/hosts` editing, or certificate headaches.
+**Stop typing `http://127.0.0.1:5173`.** `xlocal` turns your local dev servers into real, trusted HTTPS domains like `https://anh.go` or `https://myapp.test` — with an all-in-one interactive TUI, guided setup wizard, automatic Vite/Astro config patching, multi-service path routing, and built-in diagnostics.
 
-Redirect `https://myapp.test` (or `https://anh.go`) &rarr; `http://localhost:5173` in your browser and command line, with guided setup, automatic Vite/Astro `allowedHosts` patching, multi-service path routing, and built-in diagnostics.
-
-### Major Features
-- **Interactive All-in-One TUI & Guided Setup Wizard**: run bare `localias` (or `localias setup`) to walk step-by-step through Linux `setcap`, port discovery, safe domain suffixes (with remembered default suffix), `/etc/hosts` sync, local CA trust, and auto-start on boot.
-- **One-Command Project Onboarding (`localias link`)**: `cd` into any repo and run `localias link` to auto-detect project slug & dev port, register the alias, reload the proxy, and update `vite.config.*` / `astro.config.*`.
-- **Automatic Vite & Astro Config Updater (`localias config [path]`)**: detects `vite.config.*` and `astro.config.*`, previews a colorized diff, and safely updates `server.allowedHosts` (exact domain or wildcard suffix like `.go`).
-- **Multi-Service Path Routing**: route multiple local ports under one domain (`localias set anh.go 5173 --route /api/*=8080 --reload`) using Caddy `handle_path`.
-- **Built-in Diagnostics & Auto-Fix (`localias doctor`)**: checks Linux `setcap`, port `80`/`443` conflicts, daemon state, `/etc/hosts` sync, root CA, Firefox trust (`policies.json` auto-fix), auto-start service, suffix caveats, and upstream dev ports — plus an interactive troubleshooting guide pre-filled with your aliases.
-- **Daily Shortcuts**: `localias open`, `localias test`, `localias logs -f`, `localias service install`, and `localias set/rm --reload`.
-- **Zero-Friction HTTPS via [`caddy`](https://caddyserver.com/)**: single static binary, works on Linux, macOS, and WSL2, updates `/etc/hosts` automatically, supports shared `.localias.yaml` files per git repo, and broadcasts `.local` domains over mDNS.
+> **Built on the shoulders of [`peterldowns/localias`](https://github.com/peterldowns/localias)** — `xlocal` is an actively evolved fork by [chasoft](https://github.com/chasoft) with full credit to [Peter Downs](https://github.com/peterldowns) for creating the original proxy, `/etc/hosts` controller, and Caddy-powered local PKI. See [Credits & Origin](#credits--origin) below.
 
 ---
 
-# Install & Build
+## Why `xlocal` Exists
 
-### Build & install locally from source (Go 1.24+)
+The original `localias` nailed the core proxy, but getting a real dev setup working smoothly still meant memorizing manual steps and troubleshooting gotchas (documented in our post: [Ditch localhost: pretty HTTPS dev domains with localias](https://anh.pw/posts/ditch-localhost-pretty-https-dev-domains-with-localias)):
+
+- Granting Linux `cap_net_bind_service` (`setcap`) after every install or upgrade
+- Remembering to reload the daemon after every `set` to avoid `DNS_PROBE_FINISHED_NXDOMAIN`
+- Manually editing `vite.config.*` / `astro.config.*` (`server.allowedHosts`) for every repo
+- Wiring up auto-start on boot (`systemd` / `launchd`)
+- Routing multiple services under one domain (`/api/* -> 8080`, `/ -> 5173`)
+- Fixing Firefox's root CA warning and diagnosing port `80`/`443` or Chrome Secure DNS issues
+
+`xlocal` turns that whole workflow into a **guided, all-in-one CLI + TUI** that handles everything for you — while keeping a clean, scriptable CLI and human-readable YAML config.
+
+---
+
+## What's Inside
+
+- **Interactive 4-Tab TUI (`xlocal` / `xlocal ui`)**: live daemon/setcap/autostart status, upstream port health, `/etc/hosts` sync, one-key alias management, doctor auto-fixes, pre-filled troubleshooting guide, and daemon log viewer.
+- **Guided First-Run Setup Wizard (`xlocal setup`)**: detects OS/WSL, applies Linux `setcap`, checks port `80`/`443` conflicts, discovers running local dev ports, validates domain suffixes, starts the proxy, and optionally enables auto-start on reboot.
+- **One-Command Project Onboarding (`xlocal link`)**: `cd` into any repo and run `xlocal link` — infers the project domain & dev port, saves the alias, reloads the proxy, updates `vite.config.*` / `astro.config.*`, and opens the browser.
+- **Vite & Astro Shortcut (`xlocal config [path]`)**: lexer-aware JS/TS updater that detects `vite.config.*` and `astro.config.*`, previews a colorized diff, and safely updates `server.allowedHosts` (exact host or wildcard like `.go`).
+- **Multi-Service Path Routing**: split one domain across multiple local services (`xlocal set anh.go 5173 --route /api/*=8080 --reload`) via Caddy `handle_path`.
+- **Doctor & Auto-Fix (`xlocal doctor`)**: diagnoses `setcap`, port conflicts, daemon state, `/etc/hosts` drift, root CA, **Firefox trust (`policies.json` auto-fix)**, auto-start service, suffix caveats, and upstream ports.
+- **Daily Shortcuts**: `xlocal open`, `xlocal test`, `xlocal logs -f`, `xlocal service install`, `xlocal up/down`, and `set/rm --reload`.
+- **100% Local & Single Binary**: powered by embedded [Caddy](https://caddyserver.com/), zero external runtime, zero telemetry.
+
+---
+
+## Install & Build
+
+Requires **Go 1.24+** and `make` (Linux, macOS, or WSL2).
+
 ```bash
-git clone https://github.com/chasoft/localias.git
-cd localias
+git clone https://github.com/chasoft/xlocal.git
+cd xlocal
 
-# 1-command build + install to ~/.local/bin/localias + Linux setcap:
+# 1-command build + install to ~/.local/bin/xlocal + Linux setcap:
 make install
 ```
 
-Other `make` shortcuts: `make build`, `make test`, `make vet`, `make dev`, `make clean` (or `make help` to list all).
+Make sure `~/.local/bin` is in your `PATH`, then launch the guided setup:
 
-*(Manual equivalent without `make`: `go build -ldflags "$(./scripts/golang-ldflags.sh)" -o ./bin/localias ./cmd/localias && install -m 0755 ./bin/localias ~/.local/bin/localias && sudo setcap 'cap_net_bind_service=+ep' ~/.local/bin/localias`.)*
+```bash
+xlocal
+```
 
-### Other install options
-- **Homebrew:** `brew install peterldowns/tap/localias`
-- **Go:** `go install github.com/peterldowns/localias/cmd/localias@latest`
-- **Nix (flakes):** `nix profile install --refresh github:peterldowns/localias`
+### Other `make` targets
+```bash
+make build    # build ./bin/xlocal with version & git commit ldflags
+make install  # build + install to ~/.local/bin/xlocal + grant Linux cap_net_bind_service
+make test     # run all Go unit tests
+make vet      # run go vet across all packages
+make dev      # run from source without installing
+make clean    # remove ./bin and ./result
+```
+
+*(Prefer `just`? `Justfile` includes the same `just build`, `just install`, `just test`, and `just lint` recipes.)*
 
 ---
 
-# Quickstart
+## Quickstart
 
-## 1. Interactive TUI & Guided Setup (Recommended)
-Just run `localias` in your terminal:
-
+### 1. Run the interactive TUI (or first-time wizard)
 ```bash
-localias
+xlocal
 ```
+- **First run** (or missing Linux `setcap`): walks you through permissions, your first alias, `/etc/hosts` + CA setup, and optional `systemd` / `launchd` auto-start.
+- **Everyday use**: opens the interactive dashboard with keyboard shortcuts:
+  - `a` add · `e` edit · `d` delete · `v` update Vite/Astro config
+  - `s` start/stop · `r` reload · `t` live HTTPS probe · `o` open in browser
+  - `1`–`4` or `Tab` switch between **Aliases**, **Doctor**, **Troubleshoot**, and **Logs**
 
-- On **first run** (or if Linux `setcap` is missing), `localias` launches the **Guided Setup Wizard** (`localias setup`):
-  1. Checks OS/WSL and grants Linux `cap_net_bind_service` (`sudo setcap`) if needed.
-  2. Checks for port `80`/`443` conflicts.
-  3. Scans currently running local dev ports and walks you through creating your first alias (with suffix guardrails against `.dev`/`.app` HSTS preload and Linux `.local` Avahi conflicts).
-  4. Syncs `/etc/hosts`, installs Caddy's Localias Root CA (plus Windows cert install on WSL), starts the proxy, and probes `https://<alias>`.
-  5. Optionally installs an auto-start service (`systemd --user` on Linux, `launchd` on macOS).
-- On **subsequent runs**, `localias` opens the **4-tab Interactive Dashboard** (`localias ui`):
-  - **1 · Aliases**: live daemon/setcap/autostart badges, upstream port health, `/etc/hosts` sync, and one-key actions (`a` add, `e` edit, `d` delete, `v` Vite/Astro config, `s` start/stop, `r` reload, `t` live test, `o` open browser, `W` setup wizard).
-  - **2 · Doctor**: live health checks with `[f]` one-key auto-fixes (`setcap`, start proxy, sync `/etc/hosts`, Firefox trust, auto-start service).
-  - **3 · Troubleshoot**: interactive reference for common gotchas pre-filled with your actual aliases and paths.
-  - **4 · Logs**: scrollable viewer for `daemon.log`.
-
-## 2. One-Command Project Onboarding (`localias link`)
-`cd` into any web project and run:
-
+### 2. Onboard a project in one command (`xlocal link`)
 ```bash
 cd ~/projects/my-app
-localias link
+xlocal link
 ```
+Detects your folder slug, saved default suffix (e.g. `.go` or `.test`), dev port (`vite.config.*`, `astro.config.*`, `package.json`), registers the alias, reloads the proxy, and updates `server.allowedHosts` with a diff preview.
 
-`localias link` automatically:
-1. Infers the domain name (`my-app.<default-suffix>`) and dev port from `astro.config.*`, `vite.config.*`, or `package.json`.
-2. Saves the alias (and remembers your preferred suffix in `~/.config/localias-prefs.yaml`).
-3. Syncs `/etc/hosts` and reloads the proxy.
-4. Detects `vite.config.*` / `astro.config.*`, previews the diff, and adds the domain to `server.allowedHosts`.
-5. Offers to open the new `https://...` URL in your browser.
-
-Non-interactive form:
-```bash
-localias link . --alias myapp.go --port 5173 --yes
-```
-
-## 3. Update Vite / Astro `allowedHosts` (`localias config`)
-Already have an alias and just want to fix Vite/Astro's `"Blocked request. This host is not allowed"` error for a repo?
-
+### 3. Fix Vite / Astro `allowedHosts` in any repo (`xlocal config`)
 ```bash
 cd ~/projects/my-app
-localias config                   # interactive: detects config, picks or creates alias, previews diff
-
-# Or point to any repo / config file directly:
-localias config ~/projects/my-app
-localias config . -a anh.go --dry-run
-localias config ./apps/web -a anh.go --wildcard --yes   # adds ".go" for all *.go domains
+xlocal config                             # interactive in current directory
+xlocal config ~/projects/other-app        # target another folder or config file
+xlocal config . -a anh.go --dry-run       # preview diff without writing
+xlocal config . -a anh.go --wildcard -y   # allow all *.go domains non-interactively
 ```
 
-*(You can also run `localias vite [alias] [repo-path]` or press `v` on any alias in the TUI dashboard.)*
-
-## 4. Multi-Service Path Routing
-Route multiple local ports under a single domain using Caddy's `handle_path`:
-
+### 4. Route multiple services under one domain
 ```bash
-# Route / -> localhost:5173 and /api/* -> localhost:8080 and reload immediately
-localias set anh.go 5173 --route /api/*=8080 --reload
+# Route / -> localhost:5173 and /api/* -> localhost:8080
+xlocal set anh.go 5173 --route /api/*=8080 --reload
 
-# Append another path route onto an existing alias
-localias set anh.go/ws/* 9090 --reload
+# Add another path route later
+xlocal set anh.go/ws/* 9090 --reload
 ```
 
-This writes clean, human-readable YAML to your config file:
-```yaml
-anh.go:
-  /: 5173
-  /api/*: 8080
-  /ws/*: 9090
-```
-
-## 5. Daily Shortcuts & Diagnostics
+### 5. Daily shortcuts & diagnostics
 ```bash
-localias open                   # open an alias in your default browser
-localias test                   # verify /etc/hosts, upstream ports, DNS, TLS, and HTTP status
-localias logs -f                # tail/follow daemon logs live
-localias doctor                 # interactive diagnostics & one-key auto-fixes
-localias doctor --plain         # plain non-interactive diagnostics (CI / scripts)
-localias service install        # auto-start proxy on login/reboot (systemd / launchd)
-localias service status         # check auto-start service state
-localias service uninstall      # disable & remove auto-start service
-```
-
-## 6. Scriptable CLI & Daemon Commands
-All traditional non-interactive commands remain fully supported:
-
-```bash
-localias set frontend.test 3000 --reload   # add/update alias and reload immediately
-localias set http://plain.test 9001        # HTTP-only alias
-localias rm frontend.test --reload         # remove alias and reload immediately
-localias list                              # list all aliases
-localias clear                             # remove all aliases
-localias import path/to/localias.yaml      # import aliases from another config file
-
-localias start                             # start/reload background daemon (aliases: reload, restart, up)
-localias status                            # check daemon PID
-localias stop                              # stop background daemon (alias: down)
-localias run                               # run proxy in the foreground (Ctrl-C to stop)
+xlocal open              # open an alias in your default browser
+xlocal test              # verify /etc/hosts, upstream ports, DNS, TLS, and HTTP status
+xlocal logs -f           # follow daemon logs live
+xlocal doctor            # interactive health check + one-key auto-fixes
+xlocal doctor --plain    # plain text diagnostics for CI / scripts
+xlocal service install   # auto-start on login/reboot (systemd on Linux, launchd on macOS)
 ```
 
 ---
 
-# Command Reference
+## Command Reference
 
-Run `localias -h` (or `localias <command> --help`) for detailed flags and examples:
+Run `xlocal -h` or `xlocal <command> --help` for full usage details.
 
-| Command | Aliases | Description |
+| Command | Aliases | What it does |
 | --- | --- | --- |
-| `localias` | — | Launch Setup Wizard (first run) or Interactive Dashboard (TTY); prints help in non-TTY |
-| `localias setup` | `init`, `wizard` | Run the guided step-by-step setup wizard |
-| `localias ui` | `tui`, `dashboard` | Open the 4-tab interactive TUI dashboard |
-| `localias link [path]` | — | One-command project onboarding (alias + reload + Vite/Astro config) |
-| `localias config [path]` | `cfg`, `configure` | Detect & update Vite/Astro `server.allowedHosts` in current folder or `[path]` |
-| `localias vite [alias] [path]` | `allow`, `allow-host` | Update Vite/Astro `server.allowedHosts` for a specific alias |
-| `localias doctor` | `check`, `diagnose` | Run diagnostics, auto-fix issues, and browse troubleshooting guides (`--plain` for text) |
-| `localias test [alias]` | `probe`, `ping` | Test `/etc/hosts`, upstream port(s), DNS, TLS, and HTTP response |
-| `localias open [alias]` | `browse` | Open an alias in the default browser |
-| `localias logs` | `log` | Show (`-n`) or live-follow (`-f`) daemon logs |
-| `localias service` | — | Manage auto-start on boot (`install`, `uninstall`, `status`) |
-| `localias set` | `add`, `upsert`, `update`, `edit` | Add/update an alias (supports `--route /path/*=port` and `--reload`) |
-| `localias rm` | `remove`, `delete` | Remove alias(es) (supports `--reload`) |
-| `localias list` | `l`, `ls`, `show` | List all aliases |
-| `localias clear` | — | Clear all aliases |
-| `localias import` | — | Import aliases from another config file |
-| `localias start` | `reload`, `restart`, `up` | Sync `/etc/hosts` and start/reload the background daemon |
-| `localias stop` | `down` | Stop the background daemon |
-| `localias status` | `ps` | Show daemon status |
-| `localias run` | — | Run the proxy server in the foreground |
-| `localias debug` | — | Inspect config path/contents, `/etc/hosts`, and root CA cert |
+| `xlocal` | — | Guided setup on first run, interactive TUI dashboard thereafter (help in non-TTY) |
+| `xlocal setup` | `init`, `wizard` | Run the step-by-step guided setup wizard |
+| `xlocal ui` | `tui`, `dashboard` | Launch the 4-tab interactive TUI dashboard |
+| `xlocal link [path]` | — | One-command project onboarding (alias + reload + Vite/Astro config) |
+| `xlocal config [path]` | `cfg`, `configure` | Detect & update Vite/Astro `server.allowedHosts` in `.` or `[path]` |
+| `xlocal vite [alias] [path]` | `allow`, `allow-host` | Update Vite/Astro `server.allowedHosts` for a specific alias |
+| `xlocal doctor` | `check`, `diagnose` | Run health checks, one-key auto-fixes, and troubleshooting guides (`--plain`) |
+| `xlocal test [alias]` | `probe`, `ping` | Verify `/etc/hosts`, upstream port(s), DNS, TLS trust, and HTTP response |
+| `xlocal open [alias]` | `browse` | Open an alias in the default browser |
+| `xlocal logs` | `log` | Print (`-n`) or live-follow (`-f`) daemon logs |
+| `xlocal service` | — | Manage auto-start on boot (`install`, `uninstall`, `status`) |
+| `xlocal set` | `add`, `upsert`, `update`, `edit` | Add/edit alias (supports `--route /path/*=port` and `--reload`) |
+| `xlocal rm` | `remove`, `delete` | Remove alias(es) (supports `--reload`) |
+| `xlocal list` | `l`, `ls`, `show` | List configured aliases |
+| `xlocal clear` | — | Remove all aliases |
+| `xlocal import` | — | Import aliases from another YAML config file |
+| `xlocal start` | `reload`, `restart`, `up` | Sync `/etc/hosts` and start/reload the background proxy daemon |
+| `xlocal stop` | `down` | Stop the background proxy daemon |
+| `xlocal status` | `ps` | Show daemon status |
+| `xlocal run` | — | Run the proxy server in the foreground |
+| `xlocal debug` | — | Print config path/contents, inspect `/etc/hosts`, or manage root CA cert |
 
 ---
 
-# How It Works
+## Configuration
 
-Localias has two parts:
-- **Configuration file** (`localias.yaml`)
-- **Embedded Caddy proxy server** (with local PKI/CA + `/etc/hosts` manager + mDNS)
-
-### Configuration file lookup order
-Every time you run `localias`, it uses the first config file it finds:
+### Config file resolution order
 1. `--configfile <path>` flag
-2. `LOCALIAS_CONFIGFILE=<path>` environment variable
-3. `./.localias.yaml` in the current directory
-4. `<git-repo-root>/.localias.yaml`
-5. `$XDG_CONFIG_HOME/localias.yaml` (`~/.config/localias.yaml` on Linux/WSL, `~/Library/Application Support/localias.yaml` on macOS)
+2. `XLOCAL_CONFIGFILE=<path>` environment variable
+3. `./.xlocal.yaml` in the current directory
+4. `<git-repo-root>/.xlocal.yaml` (great for sharing team aliases in git)
+5. `$XDG_CONFIG_HOME/xlocal.yaml` (`~/.config/xlocal.yaml` on Linux/WSL, `~/Library/Application Support/xlocal.yaml` on macOS)
 
-User-level CLI preferences (such as your remembered default suffix) are stored separately in `$XDG_CONFIG_HOME/localias-prefs.yaml` (overrideable via `LOCALIAS_SUFFIX=.go`), keeping shared `.localias.yaml` files clean.
+Personal CLI preferences (like your saved default suffix) live in `$XDG_CONFIG_HOME/xlocal-prefs.yaml` (overrideable via `XLOCAL_SUFFIX=.go`), keeping shared `.xlocal.yaml` files clean.
 
 ### YAML syntax
 ```yaml
 # Single-port aliases
-bareTLD: 9003                       # serves over https and http
-implicitly_secure.test: 9002        # serves over https and http
-https://explicit_secure.test: 9000  # serves over https and http
-http://explicit_insecure.test: 9001 # serves over http only
+myapp.test: 5173                    # HTTPS + HTTP redirect (default)
+anh.go: 3512                        # custom local suffix
+http://plain.test: 9001             # HTTP only
 
-# Multi-service path routing
-anh.go:
+# Multi-service path routing under one domain
+stack.go:
   /: 5173
   /api/*: 8080
 ```
 
-Localias is entirely local and performs no telemetry. Elevated privileges (`sudo`) are only requested when modifying `/etc/hosts`, installing system/Firefox trust policies, or setting `cap_net_bind_service` on Linux.
-
 ---
 
-# Troubleshooting & Gotchas
+## Troubleshooting
 
-Run `localias doctor` to diagnose most issues automatically. Quick reference:
+Run `xlocal doctor` to detect and fix most issues automatically.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `DNS_PROBE_FINISHED_NXDOMAIN` | Proxy wasn't started/reloaded after adding alias | `localias start` (or use `localias set ... --reload`) |
-| `not allowed to bind to ports 443/80` | Linux privileged ports | `localias setup` or `sudo setcap 'cap_net_bind_service=+ep' "$(which localias)"` (re-run after binary updates) |
-| `Blocked request. This host is not allowed` | Vite / Astro host check | Run `localias config` inside the repo, then restart the dev server |
-| Config change has no effect | Stale dev server still holds the port | `ss -ltnp \| grep :<port>` (Linux) or `lsof -nP -iTCP:<port> -sTCP:LISTEN` (macOS), kill & restart |
-| `/etc/hosts` is set but Chrome still fails | Chrome Secure DNS (DoH) | Turn off "Use secure DNS" in `chrome://settings/security` |
-| Certificate warning in Firefox | Firefox ignores OS trust store by default | Press `[f]` on the Firefox check in `localias doctor` (writes `policies.json`), or set `security.enterprise_roots.enabled = true` in `about:config` and restart Firefox |
-| Certificate warning on Windows browser (WSL) | Windows host trust store lacks Linux VM CA | Run `localias debug cert --install` |
+| `DNS_PROBE_FINISHED_NXDOMAIN` | Proxy wasn't started/reloaded yet | `xlocal start` (or use `xlocal set ... --reload`) |
+| `not allowed to bind to ports 443/80` | Linux blocks non-root ports `< 1024` | `make install` or `sudo setcap 'cap_net_bind_service=+ep' "$(which xlocal)"` |
+| `Blocked request. This host is not allowed` | Vite / Astro host header check | Run `xlocal config` inside the repo, then restart the dev server |
+| Config edit has no effect | Stale dev server still holds the port | `ss -ltnp \| grep :<port>` (Linux) or `lsof -nP -iTCP:<port> -sTCP:LISTEN` (macOS), kill & restart |
+| `/etc/hosts` is set, Chrome still fails | Chrome Secure DNS (DoH) | Turn off "Use secure DNS" in `chrome://settings/security` |
+| Certificate warning in Firefox | Firefox ignores OS trust store by default | Press `[f]` on the Firefox check in `xlocal doctor` (writes `policies.json`) and restart Firefox |
+| Certificate warning on Windows browser (WSL) | Windows host lacks WSL root CA | Run `xlocal debug cert --install` |
 
 ### Choosing a domain suffix
-- **Recommended:** `.test`, `.localhost`, `.internal` (reserved — will never become real TLDs), or short non-public suffixes like `.go`.
-- **Avoid:** `.dev`, `.app`, `.page` (real Google TLDs on the browser HSTS preload list) and real production domains (cookie/HSTS conflicts).
-- **`.local` domains:** broadcast over mDNS to your LAN (great for testing on a phone on macOS), but on Linux Avahi/mDNS can cause slow or flaky lookups.
-
-### Running tests
-```bash
-go test ./...
-```
-
-### Using Localias in GitHub Actions
-For CI testing with Chromium and Ubuntu NSS certificate handling, see the community-maintained [github-action-localias](https://github.com/iloveitaly/github-action-localias) action.
+- **Recommended:** `.test`, `.localhost`, `.internal` (reserved — will never become public TLDs), or short non-public suffixes like `.go`.
+- **Avoid:** `.dev`, `.app`, `.page` (real Google TLDs with browser HSTS preload) and real production domains (cookie/HSTS conflicts).
+- **`.local`:** broadcasts via mDNS on your LAN (handy for phone testing on macOS), but on Linux Avahi/mDNS can make `.local` lookups slow or flaky.
 
 ---
 
-# References
-- [Caddy Automatic HTTPS](https://caddyserver.com/docs/automatic-https#overview)
-- [Vite `server.allowedHosts`](https://vite.dev/config/server-options#server-allowedhosts)
-- [Astro `server.allowedHosts`](https://docs.astro.build/en/reference/configuration-reference/#serverallowedhosts)
-- [Linux `capabilities(7)` — `CAP_NET_BIND_SERVICE`](https://man.archlinux.org/man/capabilities.7#CAP_NET_BIND_SERVICE)
-- [Firefox Root Certificate Store](https://blog.mozilla.org/security/2019/02/14/why-does-mozilla-maintain-our-own-root-certificate-store/)
+## Credits & Origin
+
+`xlocal` is a fork of [**`peterldowns/localias`**](https://github.com/peterldowns/localias), originally created and maintained by **[Peter Downs](https://github.com/peterldowns)**.
+
+All core architecture — including the embedded [Caddy](https://caddyserver.com/) reverse proxy & local PKI, `/etc/hosts` controller, WSL2 host/certificate integration, mDNS broadcaster, and YAML config model — comes from Peter's awesome original work. Full credit and thanks go to him and the upstream contributors.
+
+Licensed under the [MIT License](./LICENSE).

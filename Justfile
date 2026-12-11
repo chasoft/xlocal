@@ -33,20 +33,20 @@ lint-go *args='./...':
 lint-nix:
   git ls-files '*.nix' | nixpkgs-fmt
 
-# build the localias cli
+# build the xlocal cli
 build:
   #!/usr/bin/env bash
   ldflags=$(./scripts/golang-ldflags.sh)
-  go build -ldflags "$ldflags" -o bin/localias ./cmd/localias
+  go build -ldflags "$ldflags" -o bin/xlocal ./cmd/xlocal
 
-# build, install to ~/.local/bin/localias, and grant Linux port 80/443 capability
+# build, install to ~/.local/bin/xlocal, and grant Linux port 80/443 capability
 install: build
   #!/usr/bin/env bash
   set -euo pipefail
   mkdir -p "$HOME/.local/bin"
-  install -m 0755 ./bin/localias "$HOME/.local/bin/localias"
+  install -m 0755 ./bin/xlocal "$HOME/.local/bin/xlocal"
   if [ "$(uname -s)" = "Linux" ]; then
-    sudo setcap 'cap_net_bind_service=+ep' "$HOME/.local/bin/localias"
+    sudo setcap 'cap_net_bind_service=+ep' "$HOME/.local/bin/xlocal"
   fi
-  echo "Installed $("$HOME/.local/bin/localias" --version) -> $HOME/.local/bin/localias"
+  echo "Installed $("$HOME/.local/bin/xlocal" --version) -> $HOME/.local/bin/xlocal"
 

@@ -5,8 +5,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/peterldowns/localias/pkg/sys"
-	"github.com/peterldowns/localias/pkg/tui"
+	"github.com/chasoft/xlocal/pkg/sys"
+	"github.com/chasoft/xlocal/pkg/tui"
 )
 
 var uiCmd = &cobra.Command{ //nolint:gochecknoglobals
@@ -15,7 +15,7 @@ var uiCmd = &cobra.Command{ //nolint:gochecknoglobals
 	Short:   "launch the interactive terminal dashboard",
 	RunE: func(_ *cobra.Command, _ []string) error {
 		if !sys.IsTTY() {
-			return fmt.Errorf("`localias ui` requires an interactive terminal")
+			return fmt.Errorf("`xlocal ui` requires an interactive terminal")
 		}
 		return tui.RunDashboard(tuiOptions(), tui.TabAliases)
 	},

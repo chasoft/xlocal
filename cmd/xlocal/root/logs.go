@@ -11,7 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/peterldowns/localias/pkg/sys"
+	"github.com/chasoft/xlocal/pkg/sys"
 )
 
 var logsFlags struct { //nolint:gochecknoglobals
@@ -22,7 +22,7 @@ var logsFlags struct { //nolint:gochecknoglobals
 var logsCmd = &cobra.Command{ //nolint:gochecknoglobals
 	Use:     "logs",
 	Aliases: []string{"log"},
-	Short:   "show or follow the localias daemon logs",
+	Short:   "show or follow the xlocal daemon logs",
 	RunE: func(_ *cobra.Command, _ []string) error {
 		out, err := sys.ReadTailLogs(*logsFlags.Lines)
 		if err != nil {

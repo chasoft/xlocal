@@ -35,7 +35,7 @@ func WriteWindowsHostsFromFile(tmpFilePath string) error {
 
 func WriteWindowsHosts(contents string) error {
 	// Create a temporary file
-	tmpfile, err := os.CreateTemp("", "localias-write-windows-hosts-*")
+	tmpfile, err := os.CreateTemp("", "xlocal-write-windows-hosts-*")
 	if err != nil {
 		return err
 	}

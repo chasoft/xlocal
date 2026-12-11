@@ -8,13 +8,18 @@ import (
 
 	"github.com/charmbracelet/huh"
 
-	"github.com/peterldowns/localias/pkg/config"
-	"github.com/peterldowns/localias/pkg/domain"
-	"github.com/peterldowns/localias/pkg/prefs"
-	"github.com/peterldowns/localias/pkg/sys"
+	"github.com/chasoft/xlocal/pkg/config"
+	"github.com/chasoft/xlocal/pkg/domain"
+	"github.com/chasoft/xlocal/pkg/prefs"
+	"github.com/chasoft/xlocal/pkg/sys"
 )
 
-const manualPortSentinel = -1
+const (
+	manualPortSentinel = -1
+	backSentinel       = -2
+	customSuffixKey    = "__custom__"
+	backSuffixKey      = "__back__"
+)
 
 // AliasFormResult captures the user's guided alias configuration.
 type AliasFormResult struct {
@@ -25,8 +30,8 @@ type AliasFormResult struct {
 	WasEditing bool
 }
 
-// PromptAlias guides the user through adding or editing a local alias with port discovery
-// and domain suffix guardrails.
+// PromptAlias guides the user through adding or editing a local alias in full-screen mode.
+// Supports Esc, explicit Back menu options, and submitting an empty text input to go back/cancel.
 func PromptAlias(existing *config.Entry, env sys.EnvInfo, askApply bool) (AliasFormResult, error) {
 	result := AliasFormResult{
 		WasEditing: existing != nil,
@@ -35,53 +40,363 @@ func PromptAlias(existing *config.Entry, env sys.EnvInfo, askApply bool) (AliasF
 		result.OldAlias = existing.Alias
 	}
 
-	// Step 1: Pick or enter target port
-	port, err := promptPort(existing)
-	if err != nil {
-		if errors.Is(err, huh.ErrUserAborted) {
-			result.Canceled = true
-			return result, nil
+	flowTitle := "Add Local Alias"
+	if existing != nil {
+		flowTitle = "Edit Local Alias · " + domain.DisplayURL(existing.Alias)
+	}
+
+	devPorts := sys.DevPorts()
+	hasPortPicker := existing == nil && len(devPorts) > 0
+
+	port := 0
+	portStr := ""
+	if existing != nil {
+		port = existing.PrimaryPort()
+		portStr = strconv.Itoa(port)
+	}
+
+	chosenSuffix := prefs.EffectiveDefaultSuffix(nil)
+	nameInput := ""
+	defaultSecure := true
+	if existing != nil {
+		scheme, host, err := domain.Parse(existing.Alias)
+		if err == nil {
+			defaultSecure = scheme != "http"
+			if scheme == "http" {
+				nameInput = "http://" + host
+			} else {
+				nameInput = host
+			}
+		} else {
+			nameInput = existing.Alias
 		}
-		return result, err
+		chosenSuffix = customSuffixKey
 	}
 
-	// Step 2: Pick suffix + hostname (or edit directly)
-	aliasStr, err := promptAliasName(existing, env)
-	if err != nil {
-		if errors.Is(err, huh.ErrUserAborted) {
-			result.Canceled = true
-			return result, nil
-		}
-		return result, err
-	}
-
-	result.Entry = config.Entry{
-		Alias: aliasStr,
-		Port:  port,
-	}
-
-	// Preserve existing extra routes if editing a multi-route alias, and optionally add path routes.
-	var existingExtra []config.PathRoute
+	var extraRoutes []config.PathRoute
 	if existing != nil && existing.IsMultiRoute() {
 		for _, r := range existing.Routes {
 			if config.NormalizeRoutePath(r.Path) != "/" {
-				existingExtra = append(existingExtra, r)
+				extraRoutes = append(extraRoutes, r)
 			}
 		}
 	}
-	extraRoutes, err := promptExtraRoutes(port, existingExtra)
-	if err != nil {
-		if errors.Is(err, huh.ErrUserAborted) {
-			result.Canceled = true
-			return result, nil
-		}
-		return result, err
+
+	const (
+		stepPortPick = iota
+		stepPortInput
+		stepSuffix
+		stepName
+		stepWarn
+		stepRoutes
+		stepApply
+		stepDone
+	)
+
+	step := stepPortInput
+	if hasPortPicker {
+		step = stepPortPick
 	}
+	cameFromPortPicker := false
+	aliasStr := ""
+	var pendingWarn domain.Assessment
+
+	for step != stepDone {
+		switch step {
+		case stepPortPick:
+			selectedPort := devPorts[0].Port
+			options := make([]huh.Option[int], 0, len(devPorts)+2)
+			for _, p := range devPorts {
+				label := fmt.Sprintf("Port %d", p.Port)
+				if p.Process != "" {
+					label = fmt.Sprintf("Port %-5d  (%s, pid %d)", p.Port, p.Process, p.PID)
+				}
+				options = append(options, huh.NewOption(label, p.Port))
+			}
+			options = append(options, huh.NewOption("Enter a port number manually...", manualPortSentinel))
+			options = append(options, huh.NewOption("← Cancel / Back", backSentinel))
+
+			form := huh.NewForm(
+				huh.NewGroup(
+					huh.NewSelect[int]().
+						Title("Which local dev server port should this alias point to?").
+						Description("Detected running local servers below, or enter a port manually.").
+						Options(options...).
+						Value(&selectedPort),
+				),
+			)
+
+			action, err := runScreenForm(flowTitle, "Step 1 · Target Port", "", form)
+			if err != nil {
+				return result, err
+			}
+			if action == screenCancel || action == screenBack || selectedPort == backSentinel {
+				result.Canceled = true
+				return result, nil
+			}
+			if selectedPort == manualPortSentinel {
+				cameFromPortPicker = true
+				step = stepPortInput
+			} else {
+				port = selectedPort
+				portStr = strconv.Itoa(port)
+				cameFromPortPicker = true
+				step = stepSuffix
+			}
+
+		case stepPortInput:
+			val := portStr
+			form := huh.NewForm(
+				huh.NewGroup(
+					huh.NewInput().
+						Title("Local target port").
+						Description("Port your dev server listens on (e.g. 5173, 3000). Submit empty or press Esc to go back.").
+						Placeholder("5173").
+						Value(&val).
+						Validate(emptyOrValidate(validatePortString)),
+				),
+			)
+
+			action, err := runScreenForm(flowTitle, "Step 1 · Target Port", "", form)
+			if err != nil {
+				return result, err
+			}
+			if action == screenCancel {
+				result.Canceled = true
+				return result, nil
+			}
+			if action == screenBack || strings.TrimSpace(val) == "" {
+				if hasPortPicker && cameFromPortPicker {
+					step = stepPortPick
+					continue
+				}
+				result.Canceled = true
+				return result, nil
+			}
+			p, err := strconv.Atoi(strings.TrimSpace(val))
+			if err != nil {
+				continue
+			}
+			port = p
+			portStr = strings.TrimSpace(val)
+			if existing != nil {
+				step = stepName
+			} else {
+				step = stepSuffix
+			}
+
+		case stepSuffix:
+			recs := domain.RecommendedSuffixes()
+			opts := make([]huh.Option[string], 0, len(recs)+3)
+			hasSaved := false
+			for _, r := range recs {
+				if r.Suffix == chosenSuffix {
+					hasSaved = true
+				}
+				opts = append(opts, huh.NewOption(fmt.Sprintf("%-22s  %s", r.Label, r.Description), r.Suffix))
+			}
+			if !hasSaved && chosenSuffix != "" && chosenSuffix != customSuffixKey && chosenSuffix != backSuffixKey {
+				opts = append([]huh.Option[string]{
+					huh.NewOption(fmt.Sprintf("%-22s  Saved default suffix", chosenSuffix), chosenSuffix),
+				}, opts...)
+			}
+			opts = append(opts, huh.NewOption("Custom full domain      Enter any hostname yourself", customSuffixKey))
+			opts = append(opts, huh.NewOption("← Back to Port", backSuffixKey))
+
+			selectedSuffix := chosenSuffix
+			form := huh.NewForm(
+				huh.NewGroup(
+					huh.NewSelect[string]().
+						Title("Choose a domain suffix").
+						Description("Avoid .dev/.app (HSTS preload) and .local on Linux (Avahi/mDNS).").
+						Options(opts...).
+						Value(&selectedSuffix),
+				),
+			)
+
+			summary := fmt.Sprintf("Target: %s", accentStyle.Render(fmt.Sprintf("localhost:%d", port)))
+			action, err := runScreenForm(flowTitle, "Step 2 · Domain Suffix", summary, form)
+			if err != nil {
+				return result, err
+			}
+			if action == screenCancel {
+				result.Canceled = true
+				return result, nil
+			}
+			if action == screenBack || selectedSuffix == backSuffixKey {
+				if hasPortPicker {
+					step = stepPortPick
+				} else {
+					step = stepPortInput
+				}
+				continue
+			}
+			chosenSuffix = selectedSuffix
+			step = stepName
+
+		case stepName:
+			val := nameInput
+			var title, desc, placeholder string
+			if chosenSuffix == customSuffixKey {
+				title = "Domain alias"
+				desc = "Full local hostname (e.g. myapp.test, api.anh.go, or http://myapp.test). Empty or Esc to go back."
+				placeholder = "myapp.test"
+			} else {
+				title = fmt.Sprintf("Project name (will become https://<name>%s)", chosenSuffix)
+				desc = "Subdomains work too (e.g. api.myapp). Prefix with http:// for plain HTTP. Empty or Esc to go back."
+				placeholder = "myapp"
+			}
+
+			form := huh.NewForm(
+				huh.NewGroup(
+					huh.NewInput().
+						Title(title).
+						Description(desc).
+						Placeholder(placeholder).
+						Value(&val).
+						Validate(emptyOrValidate(func(s string) error {
+							candidate, _ := aliasFromNameInput(s, chosenSuffix, defaultSecure)
+							return domain.ValidateAlias(candidate)
+						})),
+				),
+			)
+
+			summary := fmt.Sprintf("Target: %s", accentStyle.Render(fmt.Sprintf("localhost:%d", port)))
+			action, err := runScreenForm(flowTitle, "Step 3 · Domain Name", summary, form)
+			if err != nil {
+				return result, err
+			}
+			if action == screenCancel {
+				result.Canceled = true
+				return result, nil
+			}
+			if action == screenBack || strings.TrimSpace(val) == "" {
+				if existing != nil {
+					step = stepPortInput
+				} else {
+					step = stepSuffix
+				}
+				continue
+			}
+
+			nameInput = strings.TrimSpace(val)
+			candidate, secure := aliasFromNameInput(nameInput, chosenSuffix, defaultSecure)
+			norm, err := domain.NormalizeAlias(candidate, secure)
+			if err != nil {
+				continue
+			}
+			aliasStr = norm
+
+			assessment := domain.Inspect(candidate, env.OS)
+			if assessment.Level == domain.AdvisoryWarn || assessment.Level == domain.AdvisoryDanger {
+				pendingWarn = assessment
+				step = stepWarn
+			} else {
+				step = stepRoutes
+			}
+
+		case stepWarn:
+			banner := warnStyle.Render("! " + pendingWarn.Summary)
+			if pendingWarn.Level == domain.AdvisoryDanger {
+				banner = failStyle.Render("✗ " + pendingWarn.Summary)
+			}
+			body := banner + "\n" + pendingWarn.Detail
+
+			choice := "back"
+			form := huh.NewForm(
+				huh.NewGroup(
+					huh.NewSelect[string]().
+						Title(fmt.Sprintf("Use %q anyway?", pendingWarn.Host)).
+						Options(
+							huh.NewOption("← Pick a different domain name (Recommended)", "back"),
+							huh.NewOption("Yes, keep "+pendingWarn.Host+" anyway", "keep"),
+						).
+						Value(&choice),
+				),
+			)
+
+			action, err := runScreenForm(flowTitle, "Domain Suffix Advisory", body, form)
+			if err != nil {
+				return result, err
+			}
+			if action == screenCancel {
+				result.Canceled = true
+				return result, nil
+			}
+			if action == screenBack || choice == "back" {
+				step = stepName
+				continue
+			}
+			step = stepRoutes
+
+		case stepRoutes:
+			routed, err := promptExtraRoutesScreen(flowTitle, aliasStr, port, extraRoutes)
+			if err != nil {
+				return result, err
+			}
+			if routed.action == screenCancel {
+				result.Canceled = true
+				return result, nil
+			}
+			if routed.action == screenBack || routed.choice == "back" {
+				step = stepName
+				continue
+			}
+			extraRoutes = routed.routes
+			if askApply {
+				step = stepApply
+			} else {
+				step = stepDone
+			}
+
+		case stepApply:
+			applyChoice := "apply"
+			summary := fmt.Sprintf("Alias: %s  →  %s",
+				accentStyle.Render(domain.DisplayURL(aliasStr)),
+				formatRouteSummary(port, extraRoutes),
+			)
+			form := huh.NewForm(
+				huh.NewGroup(
+					huh.NewSelect[string]().
+						Title("Apply to /etc/hosts and reload the proxy now?").
+						Description("Recommended — without reloading, browsers return DNS_PROBE_FINISHED_NXDOMAIN.").
+						Options(
+							huh.NewOption("Yes, save and apply now (Recommended)", "apply"),
+							huh.NewOption("Save config only (apply later)", "save"),
+							huh.NewOption("← Back", "back"),
+							huh.NewOption("Cancel without saving", "cancel"),
+						).
+						Value(&applyChoice),
+				),
+			)
+
+			action, err := runScreenForm(flowTitle, "Final Step · Save & Apply", summary, form)
+			if err != nil {
+				return result, err
+			}
+			if action == screenCancel || applyChoice == "cancel" {
+				result.Canceled = true
+				return result, nil
+			}
+			if action == screenBack || applyChoice == "back" {
+				step = stepRoutes
+				continue
+			}
+			result.ApplyNow = applyChoice == "apply"
+			step = stepDone
+		}
+	}
+
 	if len(extraRoutes) > 0 {
 		routes := append([]config.PathRoute{{Path: "/", Port: port}}, extraRoutes...)
 		result.Entry = config.Entry{
 			Alias:  aliasStr,
 			Routes: routes,
+		}
+	} else {
+		result.Entry = config.Entry{
+			Alias: aliasStr,
+			Port:  port,
 		}
 	}
 
@@ -91,220 +406,162 @@ func PromptAlias(existing *config.Entry, env sys.EnvInfo, askApply bool) (AliasF
 		_ = prefs.SaveDefaultSuffix(host[idx:])
 	}
 
-	// Step 3: Optionally ask whether to sync /etc/hosts & reload proxy immediately
-	if askApply {
-		apply := true
-		confirmForm := huh.NewForm(
-			huh.NewGroup(
-				huh.NewConfirm().
-					Title("Apply to /etc/hosts and reload the proxy now?").
-					Description("Recommended — without reloading, browsers return DNS_PROBE_FINISHED_NXDOMAIN.").
-					Affirmative("Yes, apply now").
-					Negative("Save config only").
-					Value(&apply),
-			),
-		).WithTheme(formTheme())
-
-		if err := confirmForm.Run(); err != nil {
-			if errors.Is(err, huh.ErrUserAborted) {
-				result.Canceled = true
-				return result, nil
-			}
-			return result, err
-		}
-		result.ApplyNow = apply
-	}
-
 	return result, nil
 }
 
-func promptPort(existing *config.Entry) (int, error) {
-	devPorts := sys.DevPorts()
-	selectedPort := manualPortSentinel
-	portStr := ""
-	if existing != nil {
-		portStr = strconv.Itoa(existing.PrimaryPort())
-	}
-
-	if existing == nil && len(devPorts) > 0 {
-		options := make([]huh.Option[int], 0, len(devPorts)+1)
-		for _, p := range devPorts {
-			label := fmt.Sprintf("Port %d", p.Port)
-			if p.Process != "" {
-				label = fmt.Sprintf("Port %-5d  (%s, pid %d)", p.Port, p.Process, p.PID)
-			}
-			options = append(options, huh.NewOption(label, p.Port))
-		}
-		options = append(options, huh.NewOption("Enter a port number manually...", manualPortSentinel))
-
-		selForm := huh.NewForm(
-			huh.NewGroup(
-				huh.NewSelect[int]().
-					Title("Which local dev server port should this alias point to?").
-					Description("Detected running local servers below, or choose manual entry.").
-					Options(options...).
-					Value(&selectedPort),
-			),
-		).WithTheme(formTheme())
-
-		if err := selForm.Run(); err != nil {
-			return 0, err
-		}
-		if selectedPort != manualPortSentinel {
-			return selectedPort, nil
-		}
-	}
-
-	inputForm := huh.NewForm(
-		huh.NewGroup(
-			huh.NewInput().
-				Title("Local target port").
-				Description("The localhost port your dev server listens on (e.g. 5173, 3000, 3512).").
-				Placeholder("5173").
-				Value(&portStr).
-				Validate(validatePortString),
-		),
-	).WithTheme(formTheme())
-
-	if err := inputForm.Run(); err != nil {
-		return 0, err
-	}
-
-	p, err := strconv.Atoi(strings.TrimSpace(portStr))
-	if err != nil {
-		return 0, err
-	}
-	return p, nil
+type routeStep struct {
+	choice string
+	routes []config.PathRoute
+	action screenResult
 }
 
-func promptAliasName(existing *config.Entry, env sys.EnvInfo) (string, error) {
-	const customSuffix = "__custom__"
+func promptExtraRoutesScreen(flowTitle string, aliasStr string, primaryPort int, existing []config.PathRoute) (routeStep, error) {
+	routes := append([]config.PathRoute(nil), existing...)
 
-	defaultSecure := true
-	initialInput := ""
-	chosenSuffix := prefs.EffectiveDefaultSuffix(nil)
+	for {
+		summary := fmt.Sprintf("Alias: %s  →  %s",
+			accentStyle.Render(domain.DisplayURL(aliasStr)),
+			formatRouteSummary(primaryPort, routes),
+		)
 
-	if existing != nil {
-		scheme, host, err := domain.Parse(existing.Alias)
-		if err == nil {
-			defaultSecure = scheme != "http"
-			initialInput = host
-		} else {
-			initialInput = existing.Alias
+		choice := "continue"
+		opts := []huh.Option[string]{
+			huh.NewOption("Continue", "continue"),
+			huh.NewOption("+ Add path route (e.g. /api/* → 8080)", "add"),
 		}
-		chosenSuffix = customSuffix
-	}
-
-	if existing == nil {
-		recs := domain.RecommendedSuffixes()
-		opts := make([]huh.Option[string], 0, len(recs)+2)
-		hasSaved := false
-		for _, r := range recs {
-			if r.Suffix == chosenSuffix {
-				hasSaved = true
-			}
-			opts = append(opts, huh.NewOption(fmt.Sprintf("%-22s  %s", r.Label, r.Description), r.Suffix))
+		if len(routes) > 0 {
+			opts = append(opts, huh.NewOption("Clear extra path routes", "clear"))
 		}
-		if !hasSaved && chosenSuffix != "" {
-			opts = append([]huh.Option[string]{
-				huh.NewOption(fmt.Sprintf("%-22s  Saved default suffix", chosenSuffix), chosenSuffix),
-			}, opts...)
-		}
-		opts = append(opts, huh.NewOption("Custom full domain     Enter any hostname yourself", customSuffix))
+		opts = append(opts, huh.NewOption("← Back to Domain Name", "back"))
 
-		suffixForm := huh.NewForm(
+		form := huh.NewForm(
 			huh.NewGroup(
 				huh.NewSelect[string]().
-					Title("Choose a domain suffix").
-					Description("Avoid .dev/.app (HSTS preload) and .local on Linux (Avahi/mDNS).").
+					Title("Path-based routing (optional)").
+					Description("Split one domain across multiple local services via Caddy handle_path.").
 					Options(opts...).
-					Value(&chosenSuffix),
+					Value(&choice),
 			),
-		).WithTheme(formTheme())
+		)
 
-		if err := suffixForm.Run(); err != nil {
-			return "", err
+		action, err := runScreenForm(flowTitle, "Step 4 · Path Routes", summary, form)
+		if err != nil {
+			return routeStep{}, err
 		}
-	}
-
-	secure := defaultSecure
-	for {
-		var nameInput string
-		var title, desc, placeholder string
-		if chosenSuffix == customSuffix {
-			nameInput = initialInput
-			title = "Domain alias"
-			desc = "Full local hostname without port (e.g. myapp.test, api.anh.go)."
-			placeholder = "myapp.test"
-		} else {
-			nameInput = initialInput
-			title = fmt.Sprintf("Project name (will become <name>%s)", chosenSuffix)
-			desc = "Subdomains are allowed too, e.g. 'api.myapp' -> api.myapp" + chosenSuffix
-			placeholder = "myapp"
+		if action == screenCancel {
+			return routeStep{action: screenCancel}, nil
+		}
+		if action == screenBack || choice == "back" {
+			return routeStep{choice: "back", routes: routes, action: screenBack}, nil
+		}
+		if choice == "clear" {
+			routes = nil
+			continue
+		}
+		if choice == "continue" {
+			return routeStep{choice: "continue", routes: routes, action: screenSubmit}, nil
 		}
 
-		nameForm := huh.NewForm(
+		// Add a single path route (path -> port), both supporting empty = back!
+		routePath := ""
+		pathForm := huh.NewForm(
 			huh.NewGroup(
 				huh.NewInput().
-					Title(title).
-					Description(desc).
-					Placeholder(placeholder).
-					Value(&nameInput).
-					Validate(func(s string) error {
-						candidate := buildCandidateHost(s, chosenSuffix, customSuffix)
-						return domain.ValidateAlias(candidate)
-					}),
-				huh.NewConfirm().
-					Title("Serve over HTTPS?").
-					Description("Recommended: localias automatically signs a trusted local TLS cert.").
-					Affirmative("HTTPS (Recommended)").
-					Negative("HTTP only").
-					Value(&secure),
+					Title("URL path prefix").
+					Description("Example: /api/* or /graphql/*. Submit empty or press Esc to go back.").
+					Placeholder("/api/*").
+					Value(&routePath).
+					Validate(emptyOrValidate(func(s string) error {
+						if strings.TrimSpace(s) == "/" {
+							return errors.New("enter a non-root path prefix like /api/*")
+						}
+						return nil
+					})),
 			),
-		).WithTheme(formTheme())
-
-		if err := nameForm.Run(); err != nil {
-			return "", err
+		)
+		pAction, err := runScreenForm(flowTitle, "Add Path Route · Prefix", summary, pathForm)
+		if err != nil {
+			return routeStep{}, err
+		}
+		if pAction == screenCancel {
+			return routeStep{action: screenCancel}, nil
+		}
+		if pAction == screenBack || strings.TrimSpace(routePath) == "" {
+			continue
 		}
 
-		candidate := buildCandidateHost(nameInput, chosenSuffix, customSuffix)
-		assessment := domain.Inspect(candidate, env.OS)
-
-		if assessment.Level == domain.AdvisoryWarn || assessment.Level == domain.AdvisoryDanger {
-			warnBanner := warnStyle.Render("! " + assessment.Summary)
-			if assessment.Level == domain.AdvisoryDanger {
-				warnBanner = failStyle.Render("✗ " + assessment.Summary)
-			}
-			fmt.Println()
-			fmt.Println(calloutStyle.Render(warnBanner + "\n" + assessment.Detail))
-
-			useAnyway := false
-			confirmWarn := huh.NewForm(
-				huh.NewGroup(
-					huh.NewConfirm().
-						Title(fmt.Sprintf("Use %q anyway?", assessment.Host)).
-						Affirmative("Yes, keep it").
-						Negative("Pick a different name").
-						Value(&useAnyway),
-				),
-			).WithTheme(formTheme())
-
-			if err := confirmWarn.Run(); err != nil {
-				return "", err
-			}
-			if !useAnyway {
-				initialInput = nameInput
-				continue
-			}
+		routePortStr := ""
+		normPath := config.NormalizeRoutePath(routePath)
+		portForm := huh.NewForm(
+			huh.NewGroup(
+				huh.NewInput().
+					Title(fmt.Sprintf("Target port for %s", normPath)).
+					Description("Submit empty or press Esc to go back.").
+					Placeholder("8080").
+					Value(&routePortStr).
+					Validate(emptyOrValidate(validatePortString)),
+			),
+		)
+		rpAction, err := runScreenForm(flowTitle, "Add Path Route · Target Port", summary+"\nRoute: "+accentStyle.Render(normPath), portForm)
+		if err != nil {
+			return routeStep{}, err
+		}
+		if rpAction == screenCancel {
+			return routeStep{action: screenCancel}, nil
+		}
+		if rpAction == screenBack || strings.TrimSpace(routePortStr) == "" {
+			continue
 		}
 
-		return domain.NormalizeAlias(candidate, secure)
+		rp, err := strconv.Atoi(strings.TrimSpace(routePortStr))
+		if err != nil {
+			continue
+		}
+		replaced := false
+		for i, r := range routes {
+			if config.NormalizeRoutePath(r.Path) == normPath {
+				routes[i] = config.PathRoute{Path: normPath, Port: rp}
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			routes = append(routes, config.PathRoute{Path: normPath, Port: rp})
+		}
 	}
 }
 
-func buildCandidateHost(input string, chosenSuffix string, customSentinel string) string {
+func formatRouteSummary(primaryPort int, extra []config.PathRoute) string {
+	if len(extra) == 0 {
+		return fmt.Sprintf("localhost:%d", primaryPort)
+	}
+	parts := []string{fmt.Sprintf("/→:%d", primaryPort)}
+	for _, r := range extra {
+		parts = append(parts, fmt.Sprintf("%s→:%d", r.Path, r.Port))
+	}
+	return strings.Join(parts, ", ")
+}
+
+// aliasFromNameInput strips an optional http:// or https:// prefix, appends the
+// chosen suffix, and reports whether the alias should be served over HTTPS.
+func aliasFromNameInput(input string, chosenSuffix string, defaultSecure bool) (string, bool) {
+	raw := strings.TrimSpace(input)
+	secure := defaultSecure
+	lower := strings.ToLower(raw)
+	switch {
+	case strings.HasPrefix(lower, "http://"):
+		secure = false
+		raw = strings.TrimSpace(raw[len("http://"):])
+	case strings.HasPrefix(lower, "https://"):
+		secure = true
+		raw = strings.TrimSpace(raw[len("https://"):])
+	}
+	return buildCandidateHost(raw, chosenSuffix), secure
+}
+
+func buildCandidateHost(input string, chosenSuffix string) string {
 	trimmed := strings.TrimSpace(input)
-	if trimmed == "" || chosenSuffix == customSentinel {
+	if trimmed == "" || chosenSuffix == customSuffixKey {
 		return trimmed
 	}
 	// If the user typed the suffix already (or included a scheme), don't double-append.
@@ -324,90 +581,4 @@ func validatePortString(s string) error {
 		return errors.New("enter a valid port number between 1 and 65535")
 	}
 	return nil
-}
-
-func promptExtraRoutes(primaryPort int, existing []config.PathRoute) ([]config.PathRoute, error) {
-	routes := append([]config.PathRoute(nil), existing...)
-	wantMore := false
-	title := fmt.Sprintf("Add path-based route(s) alongside / → :%d? (e.g. /api/* → 8080)", primaryPort)
-	if len(routes) > 0 {
-		title = fmt.Sprintf("Keep %d existing path route(s) — add another path route?", len(routes))
-	}
-
-	confirm := huh.NewForm(
-		huh.NewGroup(
-			huh.NewConfirm().
-				Title(title).
-				Description("Optional: split one domain across multiple local services via Caddy handle_path.").
-				Affirmative("Yes, add path route").
-				Negative("No, continue").
-				Value(&wantMore),
-		),
-	).WithTheme(formTheme())
-
-	if err := confirm.Run(); err != nil {
-		return nil, err
-	}
-
-	for wantMore {
-		routePath := "/api/*"
-		routePortStr := ""
-		routeForm := huh.NewForm(
-			huh.NewGroup(
-				huh.NewInput().
-					Title("URL path prefix").
-					Description("Example: /api/* or /graphql/*").
-					Placeholder("/api/*").
-					Value(&routePath).
-					Validate(func(s string) error {
-						if strings.TrimSpace(s) == "" || strings.TrimSpace(s) == "/" {
-							return errors.New("enter a non-root path prefix like /api/*")
-						}
-						return nil
-					}),
-				huh.NewInput().
-					Title("Target port for this path").
-					Placeholder("8080").
-					Value(&routePortStr).
-					Validate(validatePortString),
-			),
-		).WithTheme(formTheme())
-
-		if err := routeForm.Run(); err != nil {
-			return nil, err
-		}
-
-		rp, err := strconv.Atoi(strings.TrimSpace(routePortStr))
-		if err != nil {
-			return nil, err
-		}
-		normPath := config.NormalizeRoutePath(routePath)
-		replaced := false
-		for i, r := range routes {
-			if config.NormalizeRoutePath(r.Path) == normPath {
-				routes[i] = config.PathRoute{Path: normPath, Port: rp}
-				replaced = true
-				break
-			}
-		}
-		if !replaced {
-			routes = append(routes, config.PathRoute{Path: normPath, Port: rp})
-		}
-
-		wantMore = false
-		moreForm := huh.NewForm(
-			huh.NewGroup(
-				huh.NewConfirm().
-					Title("Add another path route?").
-					Affirmative("Yes").
-					Negative("No, continue").
-					Value(&wantMore),
-			),
-		).WithTheme(formTheme())
-		if err := moreForm.Run(); err != nil {
-			return nil, err
-		}
-	}
-
-	return routes, nil
 }

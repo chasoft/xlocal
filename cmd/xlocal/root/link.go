@@ -1,21 +1,18 @@
 package root
 
 import (
-	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 
-	"github.com/charmbracelet/huh"
 	"github.com/spf13/cobra"
 
-	"github.com/peterldowns/localias/cmd/localias/shared"
-	"github.com/peterldowns/localias/pkg/config"
-	"github.com/peterldowns/localias/pkg/domain"
-	"github.com/peterldowns/localias/pkg/prefs"
-	"github.com/peterldowns/localias/pkg/sys"
-	"github.com/peterldowns/localias/pkg/tui"
-	"github.com/peterldowns/localias/pkg/vitecfg"
+	"github.com/chasoft/xlocal/cmd/xlocal/shared"
+	"github.com/chasoft/xlocal/pkg/config"
+	"github.com/chasoft/xlocal/pkg/domain"
+	"github.com/chasoft/xlocal/pkg/prefs"
+	"github.com/chasoft/xlocal/pkg/sys"
+	"github.com/chasoft/xlocal/pkg/tui"
+	"github.com/chasoft/xlocal/pkg/vitecfg"
 )
 
 var linkFlags struct { //nolint:gochecknoglobals
@@ -28,14 +25,14 @@ var linkFlags struct { //nolint:gochecknoglobals
 var linkCmd = &cobra.Command{ //nolint:gochecknoglobals
 	Use:   "link [path]",
 	Short: "one-command project onboarding: add alias, reload proxy, and update Vite/Astro config",
-	Long:  "Inspects the current directory (or [path]), infers the project name & dev port, adds the localias entry, syncs /etc/hosts & reloads the proxy, and updates vite.config.* / astro.config.* allowedHosts.",
+	Long:  "Inspects the current directory (or [path]), infers the project name & dev port, adds the xlocal entry, syncs /etc/hosts & reloads the proxy, and updates vite.config.* / astro.config.* allowedHosts.",
 	Example: shared.Example(`
 # Onboard the current project folder interactively
-localias link
+xlocal link
 # Onboard a specific project directory
-localias link ~/projects/my-app
+xlocal link ~/projects/my-app
 # Non-interactive onboarding
-localias link . --alias myapp.go --port 5173 --yes
+xlocal link . --alias myapp.go --port 5173 --yes
 	`),
 	Args: cobra.MaximumNArgs(1),
 	RunE: linkImpl,
@@ -73,48 +70,15 @@ func linkImpl(cmd *cobra.Command, args []string) error {
 
 	// Interactive confirmation/customization when in TTY and not --yes
 	if sys.IsTTY() && !*linkFlags.Yes {
-		portStr := strconv.Itoa(port)
-		desc := fmt.Sprintf("Project: %s", hint.Dir)
-		if hint.Framework != "" {
-			desc += fmt.Sprintf(" (%s)", hint.Framework)
-		}
-		portDesc := "Local dev server port"
-		if hint.PortSource != "" {
-			portDesc = fmt.Sprintf("Auto-detected from %s", hint.PortSource)
-		}
-
-		form := huh.NewForm(
-			huh.NewGroup(
-				huh.NewInput().
-					Title("Local HTTPS domain for this project").
-					Description(desc).
-					Value(&alias).
-					Validate(domain.ValidateAlias),
-				huh.NewInput().
-					Title("Local target port").
-					Description(portDesc).
-					Value(&portStr).
-					Validate(func(s string) error {
-						p, pErr := strconv.Atoi(strings.TrimSpace(s))
-						if pErr != nil || p < 1 || p > 65535 {
-							return errors.New("enter a valid port between 1 and 65535")
-						}
-						return nil
-					}),
-			),
-		).WithTheme(huh.ThemeCharm())
-
-		if err := form.Run(); err != nil {
-			if errors.Is(err, huh.ErrUserAborted) {
-				return nil
-			}
-			return err
-		}
-		p, err := strconv.Atoi(strings.TrimSpace(portStr))
+		picked, err := tui.PromptLinkConfig(alias, port, hint)
 		if err != nil {
 			return err
 		}
-		port = p
+		if picked.Canceled {
+			return nil
+		}
+		alias = picked.Alias
+		port = picked.Port
 	}
 
 	normAlias, err := domain.NormalizeAlias(alias, !strings.HasPrefix(strings.ToLower(alias), "http://"))
@@ -155,20 +119,8 @@ func linkImpl(cmd *cobra.Command, args []string) error {
 
 	fmt.Printf("\nready: %s -> localhost:%d\n", domain.DisplayURL(normAlias), port)
 
-	if sys.IsTTY() && !*linkFlags.Yes {
-		openNow := false
-		openForm := huh.NewForm(
-			huh.NewGroup(
-				huh.NewConfirm().
-					Title(fmt.Sprintf("Open %s in your browser now?", domain.DisplayURL(normAlias))).
-					Affirmative("Open browser").
-					Negative("Done").
-					Value(&openNow),
-			),
-		).WithTheme(huh.ThemeCharm())
-		if openForm.Run() == nil && openNow {
-			_ = sys.OpenBrowser(domain.DisplayURL(normAlias))
-		}
+	if sys.IsTTY() && !*linkFlags.Yes && tui.ConfirmOpenBrowser(normAlias, port) {
+		_ = sys.OpenBrowser(domain.DisplayURL(normAlias))
 	}
 
 	return nil

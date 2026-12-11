@@ -10,13 +10,13 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/peterldowns/localias/pkg/daemon"
-	"github.com/peterldowns/localias/pkg/sys"
+	"github.com/chasoft/xlocal/pkg/daemon"
+	"github.com/chasoft/xlocal/pkg/sys"
 )
 
 const (
-	systemdUnitName = "localias.service"
-	launchdLabel    = "com.localias.proxy"
+	systemdUnitName = "xlocal.service"
+	launchdLabel    = "com.chasoft.xlocal"
 )
 
 // Info describes the current state of the OS auto-start service.
@@ -53,14 +53,14 @@ func Status() Info {
 	}
 }
 
-// Install creates and enables the OS auto-start service for localias.
+// Install creates and enables the OS auto-start service for xlocal.
 func Install(opts Options) error {
 	exe := opts.ExecutablePath
 	if exe == "" {
 		exe = sys.DetectEnv().ExecutablePath
 	}
 	if exe == "" {
-		return errors.New("could not resolve localias executable path")
+		return errors.New("could not resolve xlocal executable path")
 	}
 
 	switch runtime.GOOS {
@@ -85,14 +85,14 @@ func Uninstall() error {
 	}
 }
 
-// RenderSystemdUnit returns the systemd user unit file content for localias.
+// RenderSystemdUnit returns the systemd user unit file content for xlocal.
 func RenderSystemdUnit(exePath string, configFile string) string {
 	execStart := quoteSystemdArg(exePath) + " run"
 	if configFile != "" {
 		execStart = quoteSystemdArg(exePath) + " --configfile " + quoteSystemdArg(configFile) + " run"
 	}
 	return fmt.Sprintf(`[Unit]
-Description=Localias local HTTPS reverse proxy
+Description=xlocal local HTTPS reverse proxy
 After=network-online.target
 Wants=network-online.target
 
@@ -116,7 +116,7 @@ func quoteSystemdArg(s string) string {
 	return s
 }
 
-// RenderLaunchdPlist returns the macOS LaunchAgent plist XML content for localias.
+// RenderLaunchdPlist returns the macOS LaunchAgent plist XML content for xlocal.
 func RenderLaunchdPlist(exePath string, configFile string, logPath string) string {
 	args := []string{exePath}
 	if configFile != "" {

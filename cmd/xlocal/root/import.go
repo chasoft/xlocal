@@ -5,8 +5,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/peterldowns/localias/cmd/localias/shared"
-	"github.com/peterldowns/localias/pkg/config"
+	"github.com/chasoft/xlocal/cmd/xlocal/shared"
+	"github.com/chasoft/xlocal/pkg/config"
 )
 
 var importCmd = &cobra.Command{ //nolint:gochecknoglobals
@@ -14,11 +14,11 @@ var importCmd = &cobra.Command{ //nolint:gochecknoglobals
 	Aliases: []string{"upsert"},
 	Short:   "import all aliases from one or more other config files",
 	Example: shared.Example(`
-# import aliases from a file named .localias.mybranch.yaml in the current directory
-localias import ./.localias.mybranch.yaml
+# import aliases from a file named .xlocal.mybranch.yaml in the current directory
+xlocal import ./.xlocal.mybranch.yaml
 
 # import aliases from multiple files
-localias import ./.localias.mybranch.yaml ../path/to/another.localias.yaml
+xlocal import ./.xlocal.mybranch.yaml ../path/to/another.xlocal.yaml
 	`),
 	RunE: importImpl,
 }

@@ -14,10 +14,10 @@ import (
 	"github.com/adrg/xdg"
 	"golang.org/x/term"
 
-	"github.com/peterldowns/localias/pkg/wsl"
+	"github.com/chasoft/xlocal/pkg/wsl"
 )
 
-// EnvInfo summarizes the current OS and localias binary environment.
+// EnvInfo summarizes the current OS and xlocal binary environment.
 type EnvInfo struct {
 	OS             string
 	Arch           string
@@ -101,9 +101,9 @@ func parseGetcapOutput(output string) bool {
 		return false
 	}
 	// Handle formats like:
-	//   /usr/local/bin/localias cap_net_bind_service=ep
-	//   /usr/local/bin/localias = cap_net_bind_service+ep
-	//   /usr/local/bin/localias cap_net_bind_service=eip
+	//   /usr/local/bin/xlocal cap_net_bind_service=ep
+	//   /usr/local/bin/xlocal = cap_net_bind_service+ep
+	//   /usr/local/bin/xlocal cap_net_bind_service=eip
 	idx := strings.Index(lower, "cap_net_bind_service")
 	rest := lower[idx+len("cap_net_bind_service"):]
 	// Cut at whitespace or comma
@@ -144,20 +144,20 @@ func findAdminBinary(name string) string {
 	return ""
 }
 
-// RootCertPath returns the path to Caddy's Localias local root CA certificate.
+// RootCertPath returns the path to Caddy's xlocal local root CA certificate.
 func RootCertPath(caddyStatePath string) string {
 	return filepath.Join(caddyStatePath, "pki", "authorities", "local", "root.crt")
 }
 
-// RootCertExists returns true if the Localias root CA file exists on disk.
+// RootCertExists returns true if the xlocal root CA file exists on disk.
 func RootCertExists(caddyStatePath string) bool {
 	info, err := os.Stat(RootCertPath(caddyStatePath))
 	return err == nil && !info.IsDir()
 }
 
-// DaemonLogPath returns the path to the localias daemon log file.
+// DaemonLogPath returns the path to the xlocal daemon log file.
 func DaemonLogPath() string {
-	p, err := xdg.StateFile("localias/daemon.log")
+	p, err := xdg.StateFile("xlocal/daemon.log")
 	if err != nil {
 		return ""
 	}
@@ -212,11 +212,11 @@ func OpenBrowser(url string) error {
 	return cmd.Start()
 }
 
-// SelfCommand builds an *exec.Cmd targeting the current localias binary with optional --configfile.
+// SelfCommand builds an *exec.Cmd targeting the current xlocal binary with optional --configfile.
 func SelfCommand(configFile string, args ...string) *exec.Cmd {
 	exe, err := os.Executable()
 	if err != nil {
-		exe = "localias"
+		exe = "xlocal"
 	}
 	fullArgs := make([]string, 0, len(args)+2)
 	if configFile != "" {

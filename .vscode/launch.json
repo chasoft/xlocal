@@ -10,7 +10,7 @@
             "request": "launch",
             "mode": "debug",
             "args": ["run"],
-            "program": "./cmd/localias",
+            "program": "./cmd/xlocal",
 
         }
     ]

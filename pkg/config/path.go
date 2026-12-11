@@ -14,27 +14,27 @@ import (
 // Path returns a path to a config file by checking the following list of options.
 // The first path that points to an existing file is used.
 //
-//   - localias --config <path> ...
-//   - LOCALIAS_CONFIGFILE=<path> localias ...
-//   - .localias.yaml in current directory
-//   - .localias.yaml in repository root and command is run from inside a repository
-//   - $XDG_CONFIG_HOME/localias.yaml (or OS fallback if XDG_CONFIG_HOME is not set)
+//   - xlocal --config <path> ...
+//   - XLOCAL_CONFIGFILE=<path> xlocal ...
+//   - .xlocal.yaml in current directory
+//   - .xlocal.yaml in repository root and command is run from inside a repository
+//   - $XDG_CONFIG_HOME/xlocal.yaml (or OS fallback if XDG_CONFIG_HOME is not set)
 func Path(cfgPath *string) (string, error) {
 	if cfgPath != nil && *cfgPath != "" {
 		return *cfgPath, nil
 	}
-	if path := os.Getenv("LOCALIAS_CONFIGFILE"); path != "" {
+	if path := os.Getenv("XLOCAL_CONFIGFILE"); path != "" {
 		return path, nil
 	}
-	if path := lookup("./.localias.yaml"); path != "" {
+	if path := lookup("./.xlocal.yaml"); path != "" {
 		return path, nil
 	}
 	if repo, err := find.Repo(); err == nil {
-		if path := lookup(filepath.Join(repo.Path, ".localias.yaml")); path != "" {
+		if path := lookup(filepath.Join(repo.Path, ".xlocal.yaml")); path != "" {
 			return path, nil
 		}
 	}
-	return xdg.ConfigFile("localias.yaml")
+	return xdg.ConfigFile("xlocal.yaml")
 }
 
 // lookup returns the given path if the file exists, otherwise returns empty

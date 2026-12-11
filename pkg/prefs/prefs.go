@@ -7,21 +7,21 @@ import (
 	"github.com/adrg/xdg"
 	"github.com/go-yaml/yaml"
 
-	"github.com/peterldowns/localias/pkg/domain"
+	"github.com/chasoft/xlocal/pkg/domain"
 )
 
-// Prefs stores user-level CLI/TUI preferences separately from localias.yaml
-// so team-shared .localias.yaml files stay clean.
+// Prefs stores user-level CLI/TUI preferences separately from xlocal.yaml
+// so team-shared .xlocal.yaml files stay clean.
 type Prefs struct {
 	DefaultSuffix string `yaml:"default_suffix,omitempty"`
 }
 
 // Path returns the default preferences file path under XDG_CONFIG_HOME.
 func Path() (string, error) {
-	return xdg.ConfigFile("localias-prefs.yaml")
+	return xdg.ConfigFile("xlocal-prefs.yaml")
 }
 
-// Load reads user preferences from disk, honoring LOCALIAS_SUFFIX if set.
+// Load reads user preferences from disk, honoring XLOCAL_SUFFIX if set.
 func Load() Prefs {
 	var p Prefs
 	if path, err := Path(); err == nil {
@@ -29,7 +29,7 @@ func Load() Prefs {
 			p = loaded
 		}
 	}
-	if envSuffix := strings.TrimSpace(os.Getenv("LOCALIAS_SUFFIX")); envSuffix != "" {
+	if envSuffix := strings.TrimSpace(os.Getenv("XLOCAL_SUFFIX")); envSuffix != "" {
 		p.DefaultSuffix = NormalizeSuffix(envSuffix)
 	}
 	return p
@@ -79,7 +79,7 @@ func SaveDefaultSuffix(suffix string) error {
 }
 
 // EffectiveDefaultSuffix returns the best default suffix using:
-// 1. LOCALIAS_SUFFIX / saved localias-prefs.yaml
+// 1. XLOCAL_SUFFIX / saved xlocal-prefs.yaml
 // 2. Most common suffix already used in aliases
 // 3. ".test" fallback
 func EffectiveDefaultSuffix(existingAliases []string) string {

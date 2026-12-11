@@ -1,5 +1,5 @@
 {
-  description = "Localias is a tool for developers to securely manage local aliases for development servers.";
+  description = "xlocal is an all-in-one CLI & TUI to securely manage local HTTPS aliases for development servers.";
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs";
 
@@ -24,8 +24,8 @@
       in
       rec {
         packages = rec {
-          localias = pkgs.buildGoModule {
-            pname = "localias";
+          xlocal = pkgs.buildGoModule {
+            pname = "xlocal";
             version = version;
             #vendorHash = pkgs.lib.fakeHash;
             vendorHash = "sha256-2xhVjUBgzJZWQcvsyeGq/jtukRRi+MHTTxS37awagE4=";
@@ -47,22 +47,22 @@
             # Add any extra packages required to build the binaries should go here.
             buildInputs = [ ];
             ldflags = [
-              "-X github.com/peterldowns/localias/cmd/localias/shared.Version=${version}"
-              "-X github.com/peterldowns/localias/cmd/localias/shared.Commit=${commit}"
+              "-X github.com/chasoft/xlocal/cmd/xlocal/shared.Version=${version}"
+              "-X github.com/chasoft/xlocal/cmd/xlocal/shared.Commit=${commit}"
             ];
             modRoot = "./.";
-            subPackages = [ "cmd/localias" ];
+            subPackages = [ "cmd/xlocal" ];
             doCheck = false;
           };
-          default = localias;
+          default = xlocal;
         };
 
         apps = rec {
-          localias = {
+          xlocal = {
             type = "app";
-            program = "${packages.localias}/bin/localias";
+            program = "${packages.xlocal}/bin/xlocal";
           };
-          default = localias;
+          default = xlocal;
         };
 
         devShells = rec {

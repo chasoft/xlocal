@@ -229,7 +229,7 @@ func (c *Config) Save() error {
 		}
 	}
 	bytes := []byte(strings.TrimSpace(`
-# localias config file syntax
+# xlocal config file syntax
 #
 # 	alias: port
 #
@@ -258,7 +258,7 @@ func (c *Config) Save() error {
 }
 
 func (Config) CaddyStatePath() string {
-	path, err := xdg.StateFile("localias/caddy")
+	path, err := xdg.StateFile("xlocal/caddy")
 	if err != nil {
 		panic(err)
 	}
@@ -281,9 +281,9 @@ func (c Config) Caddyfile() string {
 
 	pki {
 		ca local {
-			name "Localias"
-			root_cn "Localias Root"
-			intermediate_cn "Localias Intermediate"
+			name "xlocal"
+			root_cn "xlocal Root"
+			intermediate_cn "xlocal Intermediate"
 		}
 	}
 

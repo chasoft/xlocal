@@ -19,7 +19,7 @@ type PortListener struct {
 	PID     int
 }
 
-// PortConflict describes a non-localias listener occupying port 80 or 443.
+// PortConflict describes a non-xlocal listener occupying port 80 or 443.
 type PortConflict struct {
 	Port    int
 	Process string
@@ -29,7 +29,7 @@ type PortConflict struct {
 var (
 	ssUsersRe  = regexp.MustCompile(`users:\(\("([^"]+)",pid=(\d+)`)
 	ignoredDev = map[string]bool{
-		"localias":        true,
+		"xlocal":          true,
 		"sshd":            true,
 		"cupsd":           true,
 		"systemd-resolve": true,
@@ -204,7 +204,7 @@ func ListenerForPort(port int) (PortListener, bool) {
 	return PortListener{}, false
 }
 
-// CheckPrivilegedPorts checks whether ports 80 or 443 are occupied by something other than localias.
+// CheckPrivilegedPorts checks whether ports 80 or 443 are occupied by something other than xlocal.
 func CheckPrivilegedPorts(daemonPID int) []PortConflict {
 	all, _ := ListeningPorts()
 	byPort := make(map[int]PortListener, len(all))
@@ -221,10 +221,10 @@ func CheckPrivilegedPorts(daemonPID int) []PortConflict {
 			if daemonPID > 0 && l.PID == daemonPID {
 				continue
 			}
-			if strings.EqualFold(l.Process, "localias") {
+			if strings.EqualFold(l.Process, "xlocal") {
 				continue
 			}
-			// If daemon is running and ss couldn't read PID (no root), assume localias owns 80/443
+			// If daemon is running and ss couldn't read PID (no root), assume xlocal owns 80/443
 			if daemonPID > 0 && l.PID == 0 && l.Process == "" {
 				continue
 			}

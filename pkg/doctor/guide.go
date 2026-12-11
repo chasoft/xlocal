@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/peterldowns/localias/pkg/config"
-	"github.com/peterldowns/localias/pkg/domain"
-	"github.com/peterldowns/localias/pkg/sys"
+	"github.com/chasoft/xlocal/pkg/config"
+	"github.com/chasoft/xlocal/pkg/domain"
+	"github.com/chasoft/xlocal/pkg/sys"
 )
 
 // Topic is a selectable troubleshooting reference entry tailored to the user's config.
@@ -31,14 +31,14 @@ func TroubleshootingTopics(cfg *config.Config, env sys.EnvInfo) []Topic {
 		}
 	}
 
-	certPath := "~/.local/state/localias/caddy/pki/authorities/local/root.crt"
+	certPath := "~/.local/state/xlocal/caddy/pki/authorities/local/root.crt"
 	if cfg != nil {
 		certPath = sys.RootCertPath(cfg.CaddyStatePath())
 	}
 
 	setcapCmd := sys.SetcapCommandString(env.ExecutablePath)
 	if env.ExecutablePath == "" {
-		setcapCmd = "sudo setcap 'cap_net_bind_service=+ep' /usr/local/bin/localias"
+		setcapCmd = "sudo setcap 'cap_net_bind_service=+ep' /usr/local/bin/xlocal"
 	}
 
 	return []Topic{
@@ -46,9 +46,9 @@ func TroubleshootingTopics(cfg *config.Config, env sys.EnvInfo) []Topic {
 			ID:      "nxdomain",
 			Title:   "DNS_PROBE_FINISHED_NXDOMAIN",
 			Symptom: fmt.Sprintf("Browser says %s cannot be found (DNS_PROBE_FINISHED_NXDOMAIN).", exampleHost),
-			Cause:   "The localias proxy hasn't been started/reloaded since adding the alias, so /etc/hosts has no entry yet.",
+			Cause:   "The xlocal proxy hasn't been started/reloaded since adding the alias, so /etc/hosts has no entry yet.",
 			Fix: strings.Join([]string{
-				"1. Start or reload localias:  localias start",
+				"1. Start or reload xlocal:  xlocal start",
 				fmt.Sprintf("2. Verify /etc/hosts entry:   grep '%s' /etc/hosts", exampleHost),
 				"3. If Chrome still fails despite /etc/hosts, check Chrome Secure DNS (DoH) below.",
 			}, "\n"),
@@ -62,7 +62,7 @@ func TroubleshootingTopics(cfg *config.Config, env sys.EnvInfo) []Topic {
 				"Grant the capability once (and again whenever you overwrite/upgrade the binary):",
 				"  " + setcapCmd,
 				"",
-				"Or press [f] on the setcap check in `localias doctor` to apply it automatically.",
+				"Or press [f] on the setcap check in `xlocal doctor` to apply it automatically.",
 			}, "\n"),
 		},
 		{
@@ -87,7 +87,7 @@ func TroubleshootingTopics(cfg *config.Config, env sys.EnvInfo) []Topic {
 		{
 			ID:      "stale-server",
 			Title:   "Config change has no effect / stale dev server",
-			Symptom: "You updated vite.config / astro.config or localias, but the old response still shows.",
+			Symptom: "You updated vite.config / astro.config or xlocal, but the old response still shows.",
 			Cause:   fmt.Sprintf("An older dev server process is still listening on port %d.", examplePort),
 			Fix: strings.Join([]string{
 				fmt.Sprintf("Find the PID holding port %d:", examplePort),
@@ -123,7 +123,7 @@ func TroubleshootingTopics(cfg *config.Config, env sys.EnvInfo) []Topic {
 				"  " + certPath,
 				"",
 				"WSL Windows browsers:",
-				"  Run: localias debug cert --install",
+				"  Run: xlocal debug cert --install",
 			}, "\n"),
 		},
 		{
@@ -144,7 +144,7 @@ func TroubleshootingTopics(cfg *config.Config, env sys.EnvInfo) []Topic {
 func FormatPlainReport(r Report) string {
 	var b strings.Builder
 	pass, warn, fail := r.Counts()
-	fmt.Fprintf(&b, "localias doctor (%s/%s", r.Env.OS, r.Env.Arch)
+	fmt.Fprintf(&b, "xlocal doctor (%s/%s", r.Env.OS, r.Env.Arch)
 	if r.Env.IsWSL {
 		b.WriteString(", WSL")
 	}

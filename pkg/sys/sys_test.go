@@ -9,12 +9,12 @@ import (
 func TestParseGetcapOutput(t *testing.T) {
 	t.Parallel()
 
-	assert.True(t, parseGetcapOutput("/usr/local/bin/localias cap_net_bind_service=ep"))
-	assert.True(t, parseGetcapOutput("/usr/local/bin/localias = cap_net_bind_service+ep"))
-	assert.True(t, parseGetcapOutput("/usr/local/bin/localias cap_net_bind_service=eip"))
+	assert.True(t, parseGetcapOutput("/usr/local/bin/xlocal cap_net_bind_service=ep"))
+	assert.True(t, parseGetcapOutput("/usr/local/bin/xlocal = cap_net_bind_service+ep"))
+	assert.True(t, parseGetcapOutput("/usr/local/bin/xlocal cap_net_bind_service=eip"))
 	assert.False(t, parseGetcapOutput(""))
-	assert.False(t, parseGetcapOutput("/usr/local/bin/localias"))
-	assert.False(t, parseGetcapOutput("/usr/local/bin/localias cap_net_raw=ep"))
+	assert.False(t, parseGetcapOutput("/usr/local/bin/xlocal"))
+	assert.False(t, parseGetcapOutput("/usr/local/bin/xlocal cap_net_raw=ep"))
 }
 
 func TestParseSSOutput(t *testing.T) {
@@ -23,14 +23,14 @@ func TestParseSSOutput(t *testing.T) {
 	sample := `State  Recv-Q Send-Q Local Address:Port Peer Address:Port Process
 LISTEN 0      511    127.0.0.1:5173     0.0.0.0:*          users:(("node",pid=12345,fd=21))
 LISTEN 0      128    [::1]:3512         [::]:*             users:(("bun",pid=22222,fd=15))
-LISTEN 0      4096   *:443              *:*                users:(("localias",pid=999,fd=9))
+LISTEN 0      4096   *:443              *:*                users:(("xlocal",pid=999,fd=9))
 LISTEN 0      4096   127.0.0.1:5173     0.0.0.0:*
 `
 	listeners := parseSSOutput(sample)
 	assert.Equal(t, 3, len(listeners))
 
 	assert.Equal(t, 443, listeners[0].Port)
-	assert.Equal(t, "localias", listeners[0].Process)
+	assert.Equal(t, "xlocal", listeners[0].Process)
 	assert.Equal(t, 999, listeners[0].PID)
 
 	assert.Equal(t, 3512, listeners[1].Port)

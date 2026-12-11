@@ -1,4 +1,4 @@
-module github.com/peterldowns/localias
+module github.com/chasoft/xlocal
 
 go 1.24.2
 

@@ -6,7 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/peterldowns/localias/cmd/localias/shared"
+	"github.com/chasoft/xlocal/cmd/xlocal/shared"
 )
 
 var configFlags struct { //nolint:gochecknoglobals
@@ -42,7 +42,7 @@ var configCmd = &cobra.Command{ //nolint:gochecknoglobals
 
 var caddyCmd = &cobra.Command{
 	Use:   "caddyfile",
-	Short: "show the Caddy configuration file used by localias",
+	Short: "show the Caddy configuration file used by xlocal",
 	RunE:  caddyImpl,
 }
 

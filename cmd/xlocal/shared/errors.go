@@ -22,7 +22,7 @@ func ConvertErr(err error) error {
 	return err
 }
 
-type LocaliasError interface {
+type XLocalError interface {
 	Error() string
 	Code() string
 }
@@ -31,7 +31,7 @@ type LocaliasError interface {
 type BindNotAllowedError struct{}
 
 func (BindNotAllowedError) Error() string {
-	return "the server is not allowed to bind to ports 443/80 (run `localias setup` or `localias doctor` to grant cap_net_bind_service via sudo setcap)"
+	return "the server is not allowed to bind to ports 443/80 (run `xlocal setup` or `xlocal doctor` to grant cap_net_bind_service via sudo setcap)"
 }
 
 func (BindNotAllowedError) Code() string {
@@ -41,7 +41,7 @@ func (BindNotAllowedError) Code() string {
 type DaemonNotRunningError struct{}
 
 func (DaemonNotRunningError) Error() string {
-	return "the localias daemon is not running"
+	return "the xlocal daemon is not running"
 }
 
 func (DaemonNotRunningError) Code() string {
@@ -54,18 +54,18 @@ type DaemonRunningError struct {
 
 func (x DaemonRunningError) Error() string {
 	if x.Pid != 0 {
-		return fmt.Sprintf("the localias daemon is already running (pid=%d)", x.Pid)
+		return fmt.Sprintf("the xlocal daemon is already running (pid=%d)", x.Pid)
 	}
 	return strings.TrimSpace(`
-localias could not start successfully. Most likely there is another instance of
-localias or some other kind of proxy or server listening to ports 443/80, which
+xlocal could not start successfully. Most likely there is another instance of
+xlocal or some other kind of proxy or server listening to ports 443/80, which
 is preventing another instance from starting. Common causes:
 
-- You have another instance of localias running in a different terminal
+- You have another instance of xlocal running in a different terminal
 - You have a proxy server like Caddy, Nginx, or Apache running
-- There is a bug in localias
+- There is a bug in xlocal
 
-Please see the https://github.com/peterldowns/localias README for some
+Please see the https://github.com/chasoft/xlocal README for some
 diagnostics and ideas for how to debug this.
 `)
 }

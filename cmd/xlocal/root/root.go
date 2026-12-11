@@ -5,61 +5,61 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/peterldowns/localias/cmd/localias/debug"
-	"github.com/peterldowns/localias/cmd/localias/shared"
-	"github.com/peterldowns/localias/pkg/sys"
-	"github.com/peterldowns/localias/pkg/tui"
+	"github.com/chasoft/xlocal/cmd/xlocal/debug"
+	"github.com/chasoft/xlocal/cmd/xlocal/shared"
+	"github.com/chasoft/xlocal/pkg/sys"
+	"github.com/chasoft/xlocal/pkg/tui"
 )
 
 var Command = &cobra.Command{ //nolint:gochecknoglobals
 	Version: shared.VersionString(),
-	Use:     "localias",
+	Use:     "xlocal",
 	Short:   "all-in-one tool to securely manage local HTTPS aliases for development servers",
 	Example: shared.Example(`
 # Launch the interactive TUI (or guided first-time setup wizard)
-localias
+xlocal
 # Run the step-by-step setup wizard (setcap, first alias, start proxy, autostart)
-localias setup
+xlocal setup
 # One-command project onboarding in current folder (alias + reload + Vite/Astro config)
-localias link
+xlocal link
 # Automatically update Vite / Astro server.allowedHosts in the current folder (or [path])
-localias config
-localias config ~/projects/my-app
+xlocal config
+xlocal config ~/projects/my-app
 # Diagnose issues, auto-fix setcap/Firefox/hosts, & view troubleshooting fixes
-localias doctor
+xlocal doctor
 # Quick daily shortcuts
-localias open
-localias test
-localias logs -f
+xlocal open
+xlocal test
+xlocal logs -f
 # Enable auto-start on login/reboot (systemd on Linux, launchd on macOS)
-localias service install
+xlocal service install
 
 # Scriptable CLI commands:
 # Add an alias and reload immediately
-localias set secure.test 9000 --reload
+xlocal set secure.test 9000 --reload
 # Multi-service path routing under one domain (/ -> 5173, /api/* -> 8080)
-localias set anh.go 5173 --route /api/*=8080 --reload
+xlocal set anh.go 5173 --route /api/*=8080 --reload
 # Update an existing alias to forward to a different port
-localias set secure.test 9001
+xlocal set secure.test 9001
 # Remove an alias
-localias rm secure.test
+xlocal rm secure.test
 # List all aliases
-localias list
+xlocal list
 # Clear all aliases
-localias clear
+xlocal clear
 # Import aliases from another config file
-localias import path/to/another/config/localias.yaml
+xlocal import path/to/another/config/xlocal.yaml
 
 # Start the proxy server as a daemon process
-localias start
+xlocal start
 # Show the status of the daemon process
-localias status
+xlocal status
 # Apply the latest configuration and relaunch the daemon process
-localias reload
+xlocal reload
 # Stop the daemon process
-localias stop
+xlocal stop
 # Run the proxy server in the foreground
-localias run
+xlocal run
   `),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if len(args) != 0 {

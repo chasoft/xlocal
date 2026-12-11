@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -10,13 +9,15 @@ import (
 
 	"github.com/charmbracelet/huh"
 
-	"github.com/peterldowns/localias/pkg/domain"
-	"github.com/peterldowns/localias/pkg/service"
-	"github.com/peterldowns/localias/pkg/sys"
+	"github.com/chasoft/xlocal/pkg/config"
+	"github.com/chasoft/xlocal/pkg/domain"
+	"github.com/chasoft/xlocal/pkg/service"
+	"github.com/chasoft/xlocal/pkg/sys"
 )
 
 // RunSetupWizard guides the user step-by-step from zero to a verified HTTPS local dev domain.
-// Returns (openDashboard, error).
+// Every step is a full-screen screen. Esc (or an explicit Back choice) returns to the previous
+// step; Ctrl+C cancels the wizard. Returns (openDashboard, error).
 func RunSetupWizard(opts AppOptions) (bool, error) {
 	env := sys.DetectEnv()
 	cfg, err := opts.LoadConfig()
@@ -24,300 +25,523 @@ func RunSetupWizard(opts AppOptions) (bool, error) {
 		return false, err
 	}
 
-	printWizardHeader(env, cfg.Path)
+	const (
+		stepPerms = iota
+		stepAliases
+		stepProxy
+		stepAuto
+		stepFinish
+	)
 
-	// ── Step 1: Privileged ports (80/443) ────────────────────────────────────
-	fmt.Println(stepHeaderStyle.Render("Step 1/5 · System permissions & ports 80/443"))
-	if sys.NeedsSetcap(env) {
-		ok, _, capErr := sys.HasBindCapability(env.ExecutablePath)
-		if ok {
-			fmt.Println(okStyle.Render("  ✓ Linux cap_net_bind_service is already granted on this binary."))
-		} else {
-			if capErr != nil {
-				fmt.Println(warnStyle.Render("  ! Could not check capabilities: " + capErr.Error()))
-			} else {
-				fmt.Println(warnStyle.Render("  ! Linux blocks non-root binaries from binding ports 80 & 443."))
-			}
-			fmt.Println(mutedStyle.Render("    Command: " + sys.SetcapCommandString(env.ExecutablePath)))
-			fmt.Println(mutedStyle.Render("    (Tip: re-run this after overwriting/upgrading the localias binary.)"))
+	step := stepPerms
+	startProxy := false
 
-			grantCap := true
-			form := huh.NewForm(
-				huh.NewGroup(
-					huh.NewConfirm().
-						Title("Grant localias permission to bind ports 80/443 now? (uses sudo setcap)").
-						Affirmative("Yes, run sudo setcap").
-						Negative("Skip for now").
-						Value(&grantCap),
-				),
-			).WithTheme(formTheme())
-
-			if err := form.Run(); err != nil {
-				if errors.Is(err, huh.ErrUserAborted) {
-					return false, nil
-				}
+	for {
+		switch step {
+		case stepPerms:
+			action, err := wizardPerms(env, cfg.Path)
+			if err != nil {
 				return false, err
 			}
-			if grantCap {
-				if runErr := runInteractive(sys.SetcapCommand(env.ExecutablePath)); runErr != nil {
-					fmt.Println(failStyle.Render("  ✗ setcap failed: " + runErr.Error()))
-				} else if verified, _, _ := sys.HasBindCapability(env.ExecutablePath); verified {
-					fmt.Println(okStyle.Render("  ✓ Granted cap_net_bind_service!"))
-				}
-			}
-		}
-	} else {
-		fmt.Println(okStyle.Render(fmt.Sprintf("  ✓ Port 80/443 binding requires no setcap on %s.", env.OS)))
-	}
-
-	conflicts := sys.CheckPrivilegedPorts(0)
-	if len(conflicts) > 0 {
-		var lines []string
-		for _, c := range conflicts {
-			proc := c.Process
-			if proc == "" {
-				proc = "another process"
-			}
-			if c.PID > 0 {
-				lines = append(lines, fmt.Sprintf("port %d held by %s (pid %d)", c.Port, proc, c.PID))
-			} else {
-				lines = append(lines, fmt.Sprintf("port %d held by %s", c.Port, proc))
-			}
-		}
-		fmt.Println(warnStyle.Render("  ! Port conflict detected: " + strings.Join(lines, ", ")))
-		fmt.Println(mutedStyle.Render("    If localias is not already running, stop nginx/apache/caddy before starting localias."))
-	} else {
-		fmt.Println(okStyle.Render("  ✓ Ports 80 & 443 look clear."))
-	}
-
-	// ── Step 2: Configure aliases ────────────────────────────────────────────
-	fmt.Println(stepHeaderStyle.Render("Step 2/5 · Configure local domain alias"))
-	wantAdd := len(cfg.Entries) == 0
-	if len(cfg.Entries) > 0 {
-		fmt.Println(okStyle.Render(fmt.Sprintf("  ✓ Found %d existing alias(es):", len(cfg.Entries))))
-		for _, e := range cfg.Entries {
-			fmt.Printf("      %s  →  %s\n", accentStyle.Render(domain.DisplayURL(e.Alias)), e.TargetDisplay())
-		}
-		askAdd := huh.NewForm(
-			huh.NewGroup(
-				huh.NewConfirm().
-					Title("Add another alias right now?").
-					Affirmative("Yes, add one").
-					Negative("Keep existing aliases").
-					Value(&wantAdd),
-			),
-		).WithTheme(formTheme())
-		if err := askAdd.Run(); err != nil {
-			if errors.Is(err, huh.ErrUserAborted) {
+			if action != screenSubmit {
 				return false, nil
 			}
-			return false, err
-		}
-	}
+			step = stepAliases
 
-	for wantAdd {
-		res, err := PromptAlias(nil, env, false)
-		if err != nil {
-			return false, err
-		}
-		if res.Canceled {
-			break
-		}
-		updated := cfg.Set(res.Entry)
-		if err := cfg.Save(); err != nil {
-			return false, fmt.Errorf("failed to save config: %w", err)
-		}
-		verb := "Added"
-		if updated {
-			verb = "Updated"
-		}
-		fmt.Println(okStyle.Render(fmt.Sprintf("  ✓ %s %s → %s", verb, domain.DisplayURL(res.Entry.Alias), res.Entry.TargetDisplay())))
-
-		// Offer to automatically update Vite / Astro allowedHosts for the newly added alias
-		if viteMsg, viteErr := maybeOfferViteConfig(res.Entry.Alias, res.Entry.PrimaryPort()); viteMsg != "" {
-			if viteErr {
-				fmt.Println(warnStyle.Render("  ! " + viteMsg))
+		case stepAliases:
+			action, err := wizardAliases(cfg, env)
+			if err != nil {
+				return false, err
 			}
-		}
-
-		wantAdd = false
-		moreForm := huh.NewForm(
-			huh.NewGroup(
-				huh.NewConfirm().
-					Title("Add another alias?").
-					Affirmative("Yes").
-					Negative("No, continue to start proxy").
-					Value(&wantAdd),
-			),
-		).WithTheme(formTheme())
-		if err := moreForm.Run(); err != nil {
-			if errors.Is(err, huh.ErrUserAborted) {
-				break
-			}
-			return false, err
-		}
-	}
-
-	// ── Step 3: Sync /etc/hosts, install CA & start proxy ────────────────────
-	fmt.Println(stepHeaderStyle.Render("Step 3/5 · Sync /etc/hosts, trust local CA & start proxy"))
-	startProxy := true
-	startForm := huh.NewForm(
-		huh.NewGroup(
-			huh.NewConfirm().
-				Title("Apply /etc/hosts and start the localias HTTPS proxy now?").
-				Description("May prompt for sudo once to update /etc/hosts and install Caddy's Localias Root CA.").
-				Affirmative("Yes, start proxy").
-				Negative("Skip for now").
-				Value(&startProxy),
-		),
-	).WithTheme(formTheme())
-
-	if err := startForm.Run(); err != nil {
-		if errors.Is(err, huh.ErrUserAborted) {
-			return false, nil
-		}
-		return false, err
-	}
-
-	if startProxy {
-		if runErr := runInteractive(sys.SelfCommand(cfg.Path, "start")); runErr != nil {
-			fmt.Println(failStyle.Render("  ✗ Failed to start proxy: " + runErr.Error()))
-			fmt.Println(mutedStyle.Render("    Run `localias doctor` to diagnose and fix issues."))
-		} else {
-			fmt.Println(okStyle.Render("  ✓ Proxy started and /etc/hosts updated!"))
-
-			if env.IsWSL && sys.RootCertExists(cfg.CaddyStatePath()) {
-				installWSL := true
-				wslForm := huh.NewForm(
-					huh.NewGroup(
-						huh.NewConfirm().
-							Title("WSL detected: install Localias Root CA into Windows trust store?").
-							Description("Lets Chrome/Edge on Windows trust your local HTTPS domains without warnings.").
-							Affirmative("Yes, install cert").
-							Negative("Skip").
-							Value(&installWSL),
-					),
-				).WithTheme(formTheme())
-				if wErr := wslForm.Run(); wErr == nil && installWSL {
-					if err := runInteractive(sys.SelfCommand(cfg.Path, "debug", "cert", "--install")); err != nil {
-						fmt.Println(warnStyle.Render("  ! Windows cert install failed: " + err.Error()))
-					} else {
-						fmt.Println(okStyle.Render("  ✓ Installed Localias Root CA in Windows!"))
-					}
-				}
+			switch action {
+			case screenSubmit:
+				step = stepProxy
+			case screenBack:
+				step = stepPerms
+			case screenCancel:
+				return false, nil
 			}
 
-			// Live verification probe on the first alias
-			if len(cfg.Entries) > 0 {
-				time.Sleep(400 * time.Millisecond)
-				first := cfg.Entries[0]
-				probe := sys.ProbeAlias(first.Alias, cfg.CaddyStatePath(), 2*time.Second)
-				switch {
-				case probe.Reachable:
-					fmt.Println(okStyle.Render(fmt.Sprintf("  ✓ Verified %s (DNS: %s, HTTP %d, %dms)",
-						probe.URL, strings.Join(probe.ResolvedIPs, ","), probe.HTTPStatus, probe.Latency.Milliseconds())))
-				case probe.DNSResolved && !sys.IsPortOpen(first.PrimaryPort(), 200*time.Millisecond):
-					fmt.Println(okStyle.Render(fmt.Sprintf("  ✓ DNS resolved %s → %s (proxy is ready; start your dev server on port %d).",
-						probe.Host, strings.Join(probe.ResolvedIPs, ","), first.PrimaryPort())))
-				case probe.DNSResolved:
-					fmt.Println(warnStyle.Render(fmt.Sprintf("  ! DNS resolved %s, but probe got: %s", probe.Host, probe.Error)))
-				default:
-					fmt.Println(warnStyle.Render("  ! Verification probe warning: " + probe.Error))
-				}
+		case stepProxy:
+			started, action, err := wizardProxy(cfg, env)
+			if err != nil {
+				return false, err
+			}
+			switch action {
+			case screenSubmit:
+				startProxy = started
+				step = stepAuto
+			case screenBack:
+				step = stepAliases
+			case screenCancel:
+				return false, nil
+			}
+
+		case stepAuto:
+			action, err := wizardAutostart(opts, env, startProxy)
+			if err != nil {
+				return false, err
+			}
+			switch action {
+			case screenSubmit:
+				step = stepFinish
+			case screenBack:
+				step = stepProxy
+			case screenCancel:
+				return false, nil
+			}
+
+		case stepFinish:
+			openDash, action, err := wizardFinish(cfg)
+			if err != nil {
+				return false, err
+			}
+			switch action {
+			case screenSubmit:
+				return openDash, nil
+			case screenBack:
+				step = stepAuto
+			case screenCancel:
+				return false, nil
 			}
 		}
 	}
-
-	// ── Step 4: Auto-start on reboot ─────────────────────────────────────────
-	fmt.Println(stepHeaderStyle.Render("Step 4/5 · Auto-start on login / reboot"))
-	svcInfo := service.Status()
-	switch {
-	case !svcInfo.Supported:
-		fmt.Println(mutedStyle.Render("  · Auto-start skipped (" + svcInfo.Reason + ")."))
-	case svcInfo.Installed && svcInfo.Enabled:
-		fmt.Println(okStyle.Render(fmt.Sprintf("  ✓ Auto-start already enabled via %s (%s).", svcInfo.Manager, svcInfo.UnitPath)))
-	default:
-		enableAuto := true
-		autoForm := huh.NewForm(
-			huh.NewGroup(
-				huh.NewConfirm().
-					Title(fmt.Sprintf("Start localias automatically after reboot using %s?", svcInfo.Manager)).
-					Description("Avoids having to run `localias start` manually after restarting your machine.").
-					Affirmative("Yes, enable auto-start").
-					Negative("No, I'll start manually").
-					Value(&enableAuto),
-			),
-		).WithTheme(formTheme())
-
-		if err := autoForm.Run(); err != nil && !errors.Is(err, huh.ErrUserAborted) {
-			return false, err
-		}
-		if enableAuto {
-			if err := service.Install(service.Options{
-				ExecutablePath: env.ExecutablePath,
-				ConfigFile:     opts.ConfigFile,
-				StartNow:       startProxy,
-			}); err != nil {
-				fmt.Println(warnStyle.Render("  ! Could not enable auto-start: " + err.Error()))
-			} else {
-				fmt.Println(okStyle.Render(fmt.Sprintf("  ✓ Enabled %s auto-start service!", svcInfo.Manager)))
-			}
-		}
-	}
-
-	// ── Step 5: Summary & Browser / Framework Tips ───────────────────────────
-	fmt.Println(stepHeaderStyle.Render("Step 5/5 · All set!"))
-	printQuickTips(cfg)
-
-	openDash := true
-	doneForm := huh.NewForm(
-		huh.NewGroup(
-			huh.NewConfirm().
-				Title("Open the interactive localias dashboard?").
-				Affirmative("Open Dashboard").
-				Negative("Exit to shell").
-				Value(&openDash),
-		),
-	).WithTheme(formTheme())
-
-	if err := doneForm.Run(); err != nil {
-		return false, nil
-	}
-	return openDash, nil
 }
 
-func printWizardHeader(env sys.EnvInfo, configPath string) {
+func wizardPerms(env sys.EnvInfo, configPath string) (screenResult, error) {
+	for {
+		needsGrant := false
+		if sys.NeedsSetcap(env) {
+			ok, _, _ := sys.HasBindCapability(env.ExecutablePath)
+			needsGrant = !ok
+		}
+
+		choice := "continue"
+		opts := make([]huh.Option[string], 0, 3)
+		if needsGrant {
+			choice = "grant"
+			opts = append(opts, huh.NewOption("Grant permission to bind ports 80/443 (sudo setcap)", "grant"))
+		}
+		opts = append(opts,
+			huh.NewOption("Continue", "continue"),
+			huh.NewOption("Cancel setup", "cancel"),
+		)
+
+		form := huh.NewForm(
+			huh.NewGroup(
+				huh.NewSelect[string]().
+					Title("System permissions & ports 80/443").
+					Options(opts...).
+					Value(&choice),
+			),
+		)
+
+		action, err := runScreenForm("Guided Setup", "Step 1/5 · Permissions", wizardIntro(env, configPath), form)
+		if err != nil {
+			return screenCancel, err
+		}
+		if action != screenSubmit || choice == "cancel" {
+			return screenCancel, nil
+		}
+		if choice != "grant" {
+			return screenSubmit, nil
+		}
+
+		runErr := runInteractive(sys.SetcapCommand(env.ExecutablePath))
+		verified, _, _ := sys.HasBindCapability(env.ExecutablePath)
+		var body string
+		switch {
+		case runErr != nil:
+			body = failStyle.Render("✗ setcap failed: " + runErr.Error())
+		case verified:
+			body = okStyle.Render("✓ Granted cap_net_bind_service. xlocal can bind ports 80 and 443.")
+		default:
+			body = warnStyle.Render("! setcap finished, but the capability was not detected. You can continue and fix this later with `xlocal doctor`.")
+		}
+		notice, nErr := runScreenNotice("Guided Setup", "Step 1/5 · Permissions", body)
+		if nErr != nil {
+			return screenCancel, nErr
+		}
+		if notice == screenCancel {
+			return screenCancel, nil
+		}
+		if notice == screenBack || runErr != nil {
+			continue
+		}
+		return screenSubmit, nil
+	}
+}
+
+func wizardAliases(cfg *config.Config, env sys.EnvInfo) (screenResult, error) {
+	for {
+		body := aliasListBody(cfg)
+		choice := "continue"
+		options := make([]huh.Option[string], 0, 4)
+		if len(cfg.Entries) == 0 {
+			choice = "add"
+			options = append(options, huh.NewOption("Add your first local alias", "add"))
+			options = append(options, huh.NewOption("Continue without an alias", "continue"))
+		} else {
+			options = append(options, huh.NewOption("Continue", "continue"))
+			options = append(options, huh.NewOption("Add another alias", "add"))
+		}
+		options = append(options,
+			huh.NewOption("← Back", "back"),
+			huh.NewOption("Cancel setup", "cancel"),
+		)
+
+		form := huh.NewForm(
+			huh.NewGroup(
+				huh.NewSelect[string]().
+					Title("Configure a local domain alias").
+					Options(options...).
+					Value(&choice),
+			),
+		)
+
+		action, err := runScreenForm("Guided Setup", "Step 2/5 · Aliases", body, form)
+		if err != nil {
+			return screenCancel, err
+		}
+		if action == screenCancel || choice == "cancel" {
+			return screenCancel, nil
+		}
+		if action == screenBack || choice == "back" {
+			return screenBack, nil
+		}
+		if choice == "continue" {
+			return screenSubmit, nil
+		}
+
+		for {
+			res, err := PromptAlias(nil, env, false)
+			if err != nil {
+				return screenCancel, err
+			}
+			if res.Canceled {
+				break
+			}
+			updated := cfg.Set(res.Entry)
+			if err := cfg.Save(); err != nil {
+				return screenCancel, fmt.Errorf("failed to save config: %w", err)
+			}
+			verb := "Added"
+			if updated {
+				verb = "Updated"
+			}
+			saved := okStyle.Render(fmt.Sprintf("✓ %s %s → %s", verb, domain.DisplayURL(res.Entry.Alias), res.Entry.TargetDisplay()))
+			if _, nErr := runScreenNotice("Guided Setup", "Alias saved", saved); nErr != nil {
+				return screenCancel, nErr
+			}
+
+			if viteMsg, viteErr := maybeOfferViteConfig(res.Entry.Alias, res.Entry.PrimaryPort()); viteMsg != "" && viteErr {
+				_, _ = runScreenNotice("Guided Setup", "Vite / Astro", warnStyle.Render("! "+viteMsg))
+			}
+
+			more := "continue"
+			moreForm := huh.NewForm(
+				huh.NewGroup(
+					huh.NewSelect[string]().
+						Title("Add another alias?").
+						Options(
+							huh.NewOption("No, continue", "continue"),
+							huh.NewOption("Yes, add another", "add"),
+							huh.NewOption("← Back to alias list", "back"),
+						).
+						Value(&more),
+				),
+			)
+			mAction, mErr := runScreenForm("Guided Setup", "Step 2/5 · Aliases", aliasListBody(cfg), moreForm)
+			if mErr != nil {
+				return screenCancel, mErr
+			}
+			if mAction == screenCancel {
+				return screenCancel, nil
+			}
+			if mAction == screenBack || more == "back" || more != "add" {
+				break
+			}
+		}
+	}
+}
+
+func wizardProxy(cfg *config.Config, env sys.EnvInfo) (bool, screenResult, error) {
+	choice := "start"
+	form := huh.NewForm(
+		huh.NewGroup(
+			huh.NewSelect[string]().
+				Title("Apply /etc/hosts and start the xlocal HTTPS proxy now?").
+				Description("May prompt for sudo once to update /etc/hosts and install the local Root CA.").
+				Options(
+					huh.NewOption("Yes, start proxy", "start"),
+					huh.NewOption("Skip for now", "skip"),
+					huh.NewOption("← Back", "back"),
+					huh.NewOption("Cancel setup", "cancel"),
+				).
+				Value(&choice),
+		),
+	)
+
+	action, err := runScreenForm("Guided Setup", "Step 3/5 · Start proxy", aliasListBody(cfg), form)
+	if err != nil {
+		return false, screenCancel, err
+	}
+	if action == screenCancel || choice == "cancel" {
+		return false, screenCancel, nil
+	}
+	if action == screenBack || choice == "back" {
+		return false, screenBack, nil
+	}
+	if choice == "skip" {
+		return false, screenSubmit, nil
+	}
+
+	var lines []string
+	if runErr := runInteractive(sys.SelfCommand(cfg.Path, "start")); runErr != nil {
+		lines = append(lines, failStyle.Render("✗ Failed to start proxy: "+runErr.Error()))
+		lines = append(lines, mutedStyle.Render("Run `xlocal doctor` to diagnose and fix issues."))
+	} else {
+		lines = append(lines, okStyle.Render("✓ Proxy started and /etc/hosts updated."))
+		if env.IsWSL && sys.RootCertExists(cfg.CaddyStatePath()) {
+			if install := confirmChoice(
+				"Guided Setup",
+				"Step 3/5 · Windows trust",
+				"WSL detected: install the xlocal Root CA into the Windows trust store?",
+				"Yes, install cert",
+				"Skip",
+			); install {
+				if err := runInteractive(sys.SelfCommand(cfg.Path, "debug", "cert", "--install")); err != nil {
+					lines = append(lines, warnStyle.Render("! Windows cert install failed: "+err.Error()))
+				} else {
+					lines = append(lines, okStyle.Render("✓ Installed xlocal Root CA in Windows."))
+				}
+			}
+		}
+		if len(cfg.Entries) > 0 {
+			time.Sleep(400 * time.Millisecond)
+			lines = append(lines, probeLine(cfg))
+		}
+	}
+
+	notice, nErr := runScreenNotice("Guided Setup", "Step 3/5 · Start proxy", strings.Join(lines, "\n"))
+	if nErr != nil {
+		return true, screenCancel, nErr
+	}
+	if notice == screenCancel {
+		return true, screenCancel, nil
+	}
+	if notice == screenBack {
+		return true, screenBack, nil
+	}
+	return true, screenSubmit, nil
+}
+
+func wizardAutostart(opts AppOptions, env sys.EnvInfo, startProxy bool) (screenResult, error) {
+	info := service.Status()
+	switch {
+	case !info.Supported:
+		notice, err := runScreenNotice("Guided Setup", "Step 4/5 · Auto-start",
+			mutedStyle.Render("Auto-start skipped ("+info.Reason+")."))
+		if err != nil {
+			return screenCancel, err
+		}
+		if notice == screenSubmit {
+			return screenSubmit, nil
+		}
+		return notice, nil
+	case info.Installed && info.Enabled:
+		notice, err := runScreenNotice("Guided Setup", "Step 4/5 · Auto-start",
+			okStyle.Render(fmt.Sprintf("✓ Auto-start already enabled via %s (%s).", info.Manager, info.UnitPath)))
+		if err != nil {
+			return screenCancel, err
+		}
+		if notice == screenSubmit {
+			return screenSubmit, nil
+		}
+		return notice, nil
+	}
+
+	choice := "enable"
+	form := huh.NewForm(
+		huh.NewGroup(
+			huh.NewSelect[string]().
+				Title(fmt.Sprintf("Start xlocal automatically after reboot using %s?", info.Manager)).
+				Description("Avoids running `xlocal start` manually after a restart.").
+				Options(
+					huh.NewOption("Yes, enable auto-start", "enable"),
+					huh.NewOption("No, I'll start it manually", "skip"),
+					huh.NewOption("← Back", "back"),
+					huh.NewOption("Cancel setup", "cancel"),
+				).
+				Value(&choice),
+		),
+	)
+	action, err := runScreenForm("Guided Setup", "Step 4/5 · Auto-start", "", form)
+	if err != nil {
+		return screenCancel, err
+	}
+	if action == screenCancel || choice == "cancel" {
+		return screenCancel, nil
+	}
+	if action == screenBack || choice == "back" {
+		return screenBack, nil
+	}
+	if choice == "enable" {
+		if err := service.Install(service.Options{
+			ExecutablePath: env.ExecutablePath,
+			ConfigFile:     opts.ConfigFile,
+			StartNow:       startProxy,
+		}); err != nil {
+			_, _ = runScreenNotice("Guided Setup", "Step 4/5 · Auto-start",
+				warnStyle.Render("! Could not enable auto-start: "+err.Error()))
+		} else {
+			_, _ = runScreenNotice("Guided Setup", "Step 4/5 · Auto-start",
+				okStyle.Render(fmt.Sprintf("✓ Enabled %s auto-start.", info.Manager)))
+		}
+	}
+	return screenSubmit, nil
+}
+
+func wizardFinish(cfg *config.Config) (bool, screenResult, error) {
+	choice := "dash"
+	form := huh.NewForm(
+		huh.NewGroup(
+			huh.NewSelect[string]().
+				Title("Open the interactive xlocal dashboard?").
+				Options(
+					huh.NewOption("Open dashboard", "dash"),
+					huh.NewOption("Exit to shell", "exit"),
+					huh.NewOption("← Back", "back"),
+				).
+				Value(&choice),
+		),
+	)
+	action, err := runScreenForm("Guided Setup", "Step 5/5 · All set", wizardTips(cfg), form)
+	if err != nil {
+		return false, screenCancel, err
+	}
+	if action == screenCancel {
+		return false, screenCancel, nil
+	}
+	if action == screenBack || choice == "back" {
+		return false, screenBack, nil
+	}
+	return choice == "dash", screenSubmit, nil
+}
+
+func confirmChoice(title, subtitle, question, yes, no string) bool {
+	choice := "no"
+	form := huh.NewForm(
+		huh.NewGroup(
+			huh.NewSelect[string]().
+				Title(question).
+				Options(
+					huh.NewOption(yes, "yes"),
+					huh.NewOption(no, "no"),
+				).
+				Value(&choice),
+		),
+	)
+	action, err := runScreenForm(title, subtitle, "", form)
+	return err == nil && action == screenSubmit && choice == "yes"
+}
+
+func wizardIntro(env sys.EnvInfo, configPath string) string {
 	osDesc := fmt.Sprintf("%s/%s", env.OS, env.Arch)
 	if env.IsWSL {
 		osDesc += " (WSL)"
 	}
-	content := strings.Join([]string{
-		titleStyle.Render("localias · Guided All-in-One Setup"),
-		mutedStyle.Render("Pretty local HTTPS domains without ports — zero guesswork."),
-		"",
-		fmt.Sprintf("%s %s", mutedStyle.Render("System:"), osDesc),
-		fmt.Sprintf("%s %s", mutedStyle.Render("Binary:"), env.ExecutablePath),
-		fmt.Sprintf("%s %s", mutedStyle.Render("Config:"), configPath),
-	}, "\n")
-	fmt.Println()
-	fmt.Println(calloutStyle.Render(content))
+	var lines []string
+	lines = append(lines, stepHeaderStyle.Render("Pretty local HTTPS domains, one step at a time."))
+	lines = append(lines, "")
+	lines = append(lines, fmt.Sprintf("%s %s", mutedStyle.Render("System:"), osDesc))
+	lines = append(lines, fmt.Sprintf("%s %s", mutedStyle.Render("Binary:"), env.ExecutablePath))
+	lines = append(lines, fmt.Sprintf("%s %s", mutedStyle.Render("Config:"), configPath))
+	lines = append(lines, "")
+	lines = append(lines, permsStatusLines(env)...)
+	return strings.Join(lines, "\n")
 }
 
-func printQuickTips(cfg interface{ CaddyStatePath() string }) {
+func permsStatusLines(env sys.EnvInfo) []string {
 	var lines []string
-	lines = append(lines,
-		accentStyle.Render("Good to know:"),
+	if sys.NeedsSetcap(env) {
+		ok, _, capErr := sys.HasBindCapability(env.ExecutablePath)
+		switch {
+		case ok:
+			lines = append(lines, okStyle.Render("✓ Linux cap_net_bind_service is already granted."))
+		case capErr != nil:
+			lines = append(lines, warnStyle.Render("! Could not check capabilities: "+capErr.Error()))
+		default:
+			lines = append(lines, warnStyle.Render("! Linux blocks non-root binaries from binding ports 80 and 443."))
+			lines = append(lines, mutedStyle.Render("  "+sys.SetcapCommandString(env.ExecutablePath)))
+		}
+	} else {
+		lines = append(lines, okStyle.Render(fmt.Sprintf("✓ Port 80/443 binding needs no setcap on %s.", env.OS)))
+	}
+
+	conflicts := sys.CheckPrivilegedPorts(0)
+	if len(conflicts) == 0 {
+		lines = append(lines, okStyle.Render("✓ Ports 80 and 443 look clear."))
+		return lines
+	}
+	var parts []string
+	for _, c := range conflicts {
+		proc := c.Process
+		if proc == "" {
+			proc = "another process"
+		}
+		if c.PID > 0 {
+			parts = append(parts, fmt.Sprintf("port %d held by %s (pid %d)", c.Port, proc, c.PID))
+		} else {
+			parts = append(parts, fmt.Sprintf("port %d held by %s", c.Port, proc))
+		}
+	}
+	lines = append(lines, warnStyle.Render("! Port conflict: "+strings.Join(parts, ", ")))
+	lines = append(lines, mutedStyle.Render("  Stop nginx, apache, or another caddy before starting xlocal."))
+	return lines
+}
+
+func aliasListBody(cfg *config.Config) string {
+	if cfg == nil || len(cfg.Entries) == 0 {
+		return mutedStyle.Render("No aliases yet. Add one to get a pretty HTTPS domain.")
+	}
+	lines := []string{okStyle.Render(fmt.Sprintf("%d alias(es) configured:", len(cfg.Entries)))}
+	for _, e := range cfg.Entries {
+		lines = append(lines, fmt.Sprintf("  %s  →  %s", accentStyle.Render(domain.DisplayURL(e.Alias)), e.TargetDisplay()))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func probeLine(cfg *config.Config) string {
+	first := cfg.Entries[0]
+	probe := sys.ProbeAlias(first.Alias, cfg.CaddyStatePath(), 2*time.Second)
+	switch {
+	case probe.Reachable:
+		return okStyle.Render(fmt.Sprintf("✓ Verified %s (DNS: %s, HTTP %d, %dms)",
+			probe.URL, strings.Join(probe.ResolvedIPs, ","), probe.HTTPStatus, probe.Latency.Milliseconds()))
+	case probe.DNSResolved && !sys.IsPortOpen(first.PrimaryPort(), 200*time.Millisecond):
+		return okStyle.Render(fmt.Sprintf("✓ DNS resolved %s → %s (start your dev server on port %d).",
+			probe.Host, strings.Join(probe.ResolvedIPs, ","), first.PrimaryPort()))
+	case probe.DNSResolved:
+		return warnStyle.Render(fmt.Sprintf("! DNS resolved %s, but the probe got: %s", probe.Host, probe.Error))
+	default:
+		return warnStyle.Render("! Verification probe: " + probe.Error)
+	}
+}
+
+func wizardTips(cfg *config.Config) string {
+	return strings.Join([]string{
+		accentStyle.Render("Good to know"),
 		"  • Vite / Astro: if you see \"Blocked request. This host is not allowed\",",
-		"    add your alias to `server: { allowedHosts: [...] }` and restart the dev server.",
-		"  • Chrome: if `/etc/hosts` is set but Chrome still shows NXDOMAIN,",
-		"    disable \"Use secure DNS\" in `chrome://settings/security`.",
-		"  • Firefox: enable `security.enterprise_roots.enabled = true` in `about:config`",
-		"    or import root CA: "+mutedStyle.Render(sys.RootCertPath(cfg.CaddyStatePath())),
-		"  • Run `localias doctor` anytime to diagnose and auto-fix issues.",
-	)
-	fmt.Println()
-	fmt.Println(calloutStyle.Render(strings.Join(lines, "\n")))
-	fmt.Println()
+		"    add your alias to server.allowedHosts and restart the dev server.",
+		"  • Chrome: if /etc/hosts is set but Chrome still shows NXDOMAIN,",
+		"    disable \"Use secure DNS\" in chrome://settings/security.",
+		"  • Firefox: set security.enterprise_roots.enabled = true in about:config,",
+		"    or import " + mutedStyle.Render(sys.RootCertPath(cfg.CaddyStatePath())),
+		"  • Run `xlocal doctor` anytime to diagnose and auto-fix issues.",
+		"",
+		mutedStyle.Render("Esc goes back a step. Ctrl+C cancels setup."),
+	}, "\n")
 }
 
 func runInteractive(cmd *exec.Cmd) error {

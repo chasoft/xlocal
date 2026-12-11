@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/peterldowns/localias/pkg/wsl"
+	"github.com/chasoft/xlocal/pkg/wsl"
 )
 
 type WSLController struct {

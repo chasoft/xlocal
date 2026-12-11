@@ -5,8 +5,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/peterldowns/localias/cmd/localias/shared"
-	"github.com/peterldowns/localias/pkg/hostctl"
+	"github.com/chasoft/xlocal/cmd/xlocal/shared"
+	"github.com/chasoft/xlocal/pkg/hostctl"
 )
 
 func pathImpl(_ *cobra.Command, _ []string) error {
@@ -20,7 +20,7 @@ func pathImpl(_ *cobra.Command, _ []string) error {
 var pathCmd = &cobra.Command{ //nolint:gochecknoglobals
 	Use:     "path",
 	Aliases: []string{"paths"},
-	Short:   "show the path(s) of the host file(s) being edited by localias",
+	Short:   "show the path(s) of the host file(s) being edited by xlocal",
 	RunE:    pathImpl,
 }
 

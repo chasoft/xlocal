@@ -7,12 +7,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/peterldowns/localias/pkg/config"
-	"github.com/peterldowns/localias/pkg/daemon"
-	"github.com/peterldowns/localias/pkg/domain"
-	"github.com/peterldowns/localias/pkg/hostctl"
-	"github.com/peterldowns/localias/pkg/service"
-	"github.com/peterldowns/localias/pkg/sys"
+	"github.com/chasoft/xlocal/pkg/config"
+	"github.com/chasoft/xlocal/pkg/daemon"
+	"github.com/chasoft/xlocal/pkg/domain"
+	"github.com/chasoft/xlocal/pkg/hostctl"
+	"github.com/chasoft/xlocal/pkg/service"
+	"github.com/chasoft/xlocal/pkg/sys"
 )
 
 // Status represents the severity outcome of a diagnostic check.
@@ -190,14 +190,14 @@ func checkPrivilegedPorts(daemonPID int, serviceActive bool) Check {
 	}
 	effectivePID := daemonPID
 	if effectivePID == 0 && serviceActive {
-		// Service is active via systemd/launchd; treat unlabeled localias sockets as expected.
+		// Service is active via systemd/launchd; treat unlabeled xlocal sockets as expected.
 		effectivePID = -1
 	}
 	conflicts := sys.CheckPrivilegedPorts(effectivePID)
 	if len(conflicts) == 0 {
 		c.Status = StatusPass
 		if daemonPID > 0 || serviceActive {
-			c.Summary = "Ports 80 & 443 served by localias"
+			c.Summary = "Ports 80 & 443 served by xlocal"
 		} else {
 			c.Summary = "Ports 80 & 443 are free"
 		}
@@ -240,8 +240,8 @@ func checkDaemon(daemonPID int, svcInfo service.Info) Check {
 	}
 	c.Status = StatusFail
 	c.Summary = "Proxy is not running"
-	c.Detail = "Aliases will not resolve or proxy until the localias proxy is started."
-	c.Suggestion = "Run `localias start`"
+	c.Detail = "Aliases will not resolve or proxy until the xlocal proxy is started."
+	c.Suggestion = "Run `xlocal start`"
 	c.Fix = FixStartDaemon
 	c.FixLabel = "Start proxy daemon & apply /etc/hosts"
 	return c
@@ -287,7 +287,7 @@ func checkHostsSync(cfg *config.Config, hctl hostctl.Controller) Check {
 	c.Status = StatusFail
 	c.Summary = fmt.Sprintf("%d missing, %d stale host entry(ies)", len(missing), len(extra))
 	c.Detail = strings.Join(details, "\n") + "\nWithout /etc/hosts entries, browsers return DNS_PROBE_FINISHED_NXDOMAIN."
-	c.Suggestion = "Run `localias reload` to sync /etc/hosts"
+	c.Suggestion = "Run `xlocal reload` to sync /etc/hosts"
 	c.Fix = FixSyncHosts
 	c.FixLabel = "Sync /etc/hosts & reload proxy"
 	return c
@@ -342,7 +342,7 @@ func checkRootCert(cfg *config.Config, env sys.EnvInfo) Check {
 		c.Detail = "Path: " + certPath + "\nChrome/Edge/Safari trust the system store automatically. Firefox needs `security.enterprise_roots.enabled = true` in `about:config`."
 		if env.IsWSL {
 			c.Fix = FixInstallWSLCert
-			c.FixLabel = "Install Localias Root CA into Windows trust store"
+			c.FixLabel = "Install xlocal Root CA into Windows trust store"
 			c.Detail += "\nWSL detected: install the root cert into Windows so Windows browsers trust it."
 		}
 		return c
@@ -350,8 +350,8 @@ func checkRootCert(cfg *config.Config, env sys.EnvInfo) Check {
 
 	c.Status = StatusWarn
 	c.Summary = "Root CA not generated yet"
-	c.Detail = "Caddy creates and installs the Localias Root CA automatically the first time you run `localias start`."
-	c.Suggestion = "Run `localias start`"
+	c.Detail = "Caddy creates and installs the xlocal Root CA automatically the first time you run `xlocal start`."
+	c.Suggestion = "Run `xlocal start`"
 	c.Fix = FixStartDaemon
 	c.FixLabel = "Start proxy to generate & install Root CA"
 	return c
@@ -377,7 +377,7 @@ func checkFirefoxTrust() Check {
 	c.Status = StatusWarn
 	c.Summary = "Firefox does not trust system root CAs yet"
 	c.Detail = ff.Detail
-	c.Suggestion = "Press [f] in `localias doctor` to configure " + ff.PolicyPath + ", or set security.enterprise_roots.enabled = true in about:config"
+	c.Suggestion = "Press [f] in `xlocal doctor` to configure " + ff.PolicyPath + ", or set security.enterprise_roots.enabled = true in about:config"
 	c.Fix = FixFirefoxTrust
 	c.FixLabel = "Enable Firefox enterprise root CA trust via policies.json (sudo)"
 	return c
@@ -402,8 +402,8 @@ func checkAutostart(svcInfo service.Info) Check {
 	}
 	c.Status = StatusWarn
 	c.Summary = fmt.Sprintf("Not configured (%s)", svcInfo.Manager)
-	c.Detail = "Without an auto-start service, you need to run `localias start` manually after each reboot."
-	c.Suggestion = "Run `localias service install`"
+	c.Detail = "Without an auto-start service, you need to run `xlocal start` manually after each reboot."
+	c.Suggestion = "Run `xlocal service install`"
 	c.Fix = FixInstallService
 	c.FixLabel = fmt.Sprintf("Install %s auto-start service", svcInfo.Manager)
 	return c
@@ -456,7 +456,7 @@ func checkUpstreams(cfg *config.Config) Check {
 	if len(cfg.Entries) == 0 {
 		c.Status = StatusWarn
 		c.Summary = "No aliases configured yet"
-		c.Suggestion = "Add an alias in the TUI or with `localias set myapp.test 5173`"
+		c.Suggestion = "Add an alias in the TUI or with `xlocal set myapp.test 5173`"
 		return c
 	}
 
@@ -507,7 +507,7 @@ func ProbeUpstreams(entries []config.Entry, timeout time.Duration) map[int]bool 
 	return results
 }
 
-// SyncedHostsMap returns a set of hostnames currently managed by localias in /etc/hosts.
+// SyncedHostsMap returns a set of hostnames currently managed by xlocal in /etc/hosts.
 func SyncedHostsMap(hctl hostctl.Controller) map[string]bool {
 	out := make(map[string]bool)
 	if hctl == nil {

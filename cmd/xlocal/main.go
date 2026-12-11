@@ -6,8 +6,8 @@ import (
 
 	"github.com/fatih/color"
 
-	"github.com/peterldowns/localias/cmd/localias/root"
-	"github.com/peterldowns/localias/cmd/localias/shared"
+	"github.com/chasoft/xlocal/cmd/xlocal/root"
+	"github.com/chasoft/xlocal/cmd/xlocal/shared"
 )
 
 func main() {

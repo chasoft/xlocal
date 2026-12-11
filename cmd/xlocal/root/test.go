@@ -8,11 +8,11 @@ import (
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 
-	"github.com/peterldowns/localias/cmd/localias/shared"
-	"github.com/peterldowns/localias/pkg/config"
-	"github.com/peterldowns/localias/pkg/doctor"
-	"github.com/peterldowns/localias/pkg/domain"
-	"github.com/peterldowns/localias/pkg/sys"
+	"github.com/chasoft/xlocal/cmd/xlocal/shared"
+	"github.com/chasoft/xlocal/pkg/config"
+	"github.com/chasoft/xlocal/pkg/doctor"
+	"github.com/chasoft/xlocal/pkg/domain"
+	"github.com/chasoft/xlocal/pkg/sys"
 )
 
 var testCmd = &cobra.Command{ //nolint:gochecknoglobals
@@ -63,7 +63,7 @@ var testCmd = &cobra.Command{ //nolint:gochecknoglobals
 			if synced[host] {
 				fmt.Printf("  %s /etc/hosts synced\n", green("✓"))
 			} else {
-				fmt.Printf("  %s /etc/hosts missing entry (run `localias reload`)\n", red("✗"))
+				fmt.Printf("  %s /etc/hosts missing entry (run `xlocal reload`)\n", red("✗"))
 			}
 
 			for _, p := range entry.Ports() {

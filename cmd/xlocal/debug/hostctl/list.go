@@ -5,7 +5,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/peterldowns/localias/cmd/localias/shared"
+	"github.com/chasoft/xlocal/cmd/xlocal/shared"
 )
 
 func listImpl(_ *cobra.Command, _ []string) error {
@@ -26,7 +26,7 @@ func listImpl(_ *cobra.Command, _ []string) error {
 var listCmd = &cobra.Command{ //nolint:gochecknoglobals
 	Use:     "list",
 	Aliases: []string{"print", "show"},
-	Short:   "show any entries that localias has made to the host file(s)",
+	Short:   "show any entries that xlocal has made to the host file(s)",
 	RunE:    listImpl,
 }
 

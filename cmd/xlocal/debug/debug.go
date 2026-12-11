@@ -3,22 +3,22 @@ package debug
 import (
 	"github.com/spf13/cobra"
 
-	"github.com/peterldowns/localias/cmd/localias/debug/hostctl"
-	"github.com/peterldowns/localias/cmd/localias/shared"
+	"github.com/chasoft/xlocal/cmd/xlocal/debug/hostctl"
+	"github.com/chasoft/xlocal/cmd/xlocal/shared"
 )
 
 var Command = &cobra.Command{ //nolint:gochecknoglobals
 	Use:   "debug",
-	Short: "various helpers for debugging localias",
+	Short: "various helpers for debugging xlocal",
 	Example: shared.Example(`
 # show the path to the current configuration file
-localias debug config
+xlocal debug config
 # print the contents of the current configuration file
-localias debug config --print
+xlocal debug config --print
 # show the path to the root certificate
-localias debug cert
+xlocal debug cert
 # print the contents of the root certificate
-localias debug cert --print
+xlocal debug cert --print
 	`),
 	Hidden: true,
 }

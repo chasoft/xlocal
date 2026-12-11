@@ -29,7 +29,7 @@ func TestParseControlled(t *testing.T) {
 
 
 127.0.0.1 example.test # comment and spaces, but not controlled
-127.0.0.1	localias.test	#{"controller":"localias"}
+127.0.0.1	xlocal.test	#{"controller":"xlocal"}
 `)
 	lines := Parse(strings.NewReader(contents))
 	assert.NotNil(t, lines)
@@ -38,13 +38,13 @@ func TestParseControlled(t *testing.T) {
 
 func TestMeta(t *testing.T) {
 	t.Parallel()
-	contents := etcfile(`127.0.0.1 localhost #{"controller":"localias", "garbage": "hashtag#"}`)
+	contents := etcfile(`127.0.0.1 localhost #{"controller":"xlocal", "garbage": "hashtag#"}`)
 	lines := Parse(strings.NewReader(contents))
 	assert.NotNil(t, lines)
 	assert.Equal(t, 1, len(lines))
 	assert.NotNil(t, lines[0].Entry)
 	assert.NotNil(t, lines[0].Entry.Meta)
-	assert.Equal(t, "localias", lines[0].Entry.Meta.Controller)
+	assert.Equal(t, "xlocal", lines[0].Entry.Meta.Controller)
 }
 
 func etcfile(lines ...string) string {
