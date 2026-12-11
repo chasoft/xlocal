@@ -6,6 +6,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/huh"
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/chasoft/xlocal/pkg/buildinfo"
 )
 
 type screenResult int
@@ -238,7 +240,33 @@ func renderScreenFooter(width int, text string) string {
 		Width(width).
 		Background(colorSurface).
 		Padding(0, 1)
-	return barStyle.Render(text)
+	help := barStyle.Render(text)
+	brand := barStyle.Render(renderBrandLine(maxInt(1, width-2)))
+	return lipgloss.JoinVertical(lipgloss.Left, help, brand)
+}
+
+func renderBrandLine(inner int) string {
+	ver := versionStyle.Render(buildinfo.Short())
+	site := siteStyle.Render("anh.pw")
+	candidates := []string{
+		mutedStyle.Render("no more localhost:5173  ·  Brian Cao  ·  ") + site,
+		mutedStyle.Render("Brian Cao  ·  ") + site,
+		site,
+	}
+	for _, right := range candidates {
+		if lipgloss.Width(ver)+1+lipgloss.Width(right) <= inner {
+			return splitFooterLine(inner, ver, right)
+		}
+	}
+	return ver
+}
+
+func splitFooterLine(width int, left string, right string) string {
+	space := width - lipgloss.Width(left) - lipgloss.Width(right)
+	if space < 1 {
+		return left + " " + right
+	}
+	return left + strings.Repeat(" ", space) + right
 }
 
 func minInt(a, b int) int {

@@ -5,16 +5,10 @@ import (
 
 	"github.com/fatih/color"
 
+	"github.com/chasoft/xlocal/pkg/buildinfo"
 	"github.com/chasoft/xlocal/pkg/config"
 	"github.com/chasoft/xlocal/pkg/hostctl"
 	"github.com/chasoft/xlocal/pkg/wsl"
-)
-
-// These will be set at build time with ldflags, see Justfile for how they're
-// defined and passed.
-var (
-	Version = "unknown" //nolint:gochecknoglobals
-	Commit  = "unknown" //nolint:gochecknoglobals
 )
 
 var Flags struct { //nolint:gochecknoglobals
@@ -62,7 +56,7 @@ func Controller() hostctl.Controller {
 }
 
 func VersionString() string {
-	return fmt.Sprintf("%s+commit.%s", Version, Commit)
+	return buildinfo.String()
 }
 
 // PrintUpdate is a helper for printing a newly added or updated config entry,

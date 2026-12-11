@@ -20,5 +20,5 @@ if [ -z "$COMMIT" ]; then
   COMMIT="$(git rev-parse --short HEAD || echo '<dev>')"
 fi
 
-package="github.com/chasoft/xlocal/cmd/xlocal/shared"
+package="github.com/chasoft/xlocal/pkg/buildinfo"
 echo "-X $package.Version=$VERSION -X $package.Commit=$COMMIT"

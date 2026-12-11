@@ -101,6 +101,14 @@ var (
 	helpDescStyle = lipgloss.NewStyle().
 			Foreground(colorMuted)
 
+	versionStyle = lipgloss.NewStyle().
+			Bold(true).
+			Foreground(colorPrimary)
+
+	siteStyle = lipgloss.NewStyle().
+			Bold(true).
+			Foreground(colorAccent)
+
 	stepHeaderStyle = lipgloss.NewStyle().
 			Bold(true).
 			Foreground(colorAccent).

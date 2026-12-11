@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/huh"
 	"github.com/peterldowns/testy/assert"
 
+	"github.com/chasoft/xlocal/pkg/buildinfo"
 	"github.com/chasoft/xlocal/pkg/config"
 	"github.com/chasoft/xlocal/pkg/doctor"
 	"github.com/chasoft/xlocal/pkg/sys"
@@ -113,6 +114,8 @@ func TestFormScreenFillsTerminalAndEscGoesBack(t *testing.T) {
 	assert.True(t, strings.Contains(view, "Add Local Alias"))
 	assert.True(t, strings.Contains(view, "[Esc]"))
 	assert.True(t, strings.Contains(view, "empty = back"))
+	assert.True(t, strings.Contains(view, "anh.pw"))
+	assert.True(t, strings.Contains(view, buildinfo.Short()))
 
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	m = updated.(formScreenModel)
@@ -162,6 +165,9 @@ func TestAppModelNavigationAndViews(t *testing.T) {
 	assert.True(t, strings.Contains(view, "https://anh.go"))
 	assert.True(t, strings.Contains(view, "https://dev.test"))
 	assert.True(t, strings.Contains(view, "RUNNING"))
+	assert.True(t, strings.Contains(view, "anh.pw"))
+	assert.True(t, strings.Contains(view, "Brian Cao"))
+	assert.True(t, strings.Contains(view, buildinfo.Short()))
 	assert.Equal(t, 30, lineCount(view))
 
 	// Esc on another tab returns to Aliases.
@@ -195,6 +201,23 @@ func TestAppModelNavigationAndViews(t *testing.T) {
 	assert.Equal(t, TabLogs, m.tab)
 	assert.True(t, strings.Contains(m.View(), "DAEMON LOGS"))
 	assert.Equal(t, 30, lineCount(m.View()))
+}
+
+func TestBrandFooterFitsAndFallsBack(t *testing.T) {
+	t.Parallel()
+
+	wide := renderScreenFooter(100, "[q] quit")
+	assert.True(t, strings.Contains(wide, "[q] quit"))
+	assert.True(t, strings.Contains(wide, "anh.pw"))
+	assert.True(t, strings.Contains(wide, "Brian Cao"))
+	assert.True(t, strings.Contains(wide, "localhost:5173"))
+	assert.True(t, strings.Contains(wide, buildinfo.Short()))
+	assert.Equal(t, 2, lineCount(wide))
+
+	narrow := renderScreenFooter(28, "[q] quit")
+	assert.True(t, strings.Contains(narrow, "anh.pw"))
+	assert.True(t, strings.Contains(narrow, buildinfo.Short()))
+	assert.Equal(t, 2, lineCount(narrow))
 }
 
 func lineCount(view string) int {

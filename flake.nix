@@ -47,8 +47,8 @@
             # Add any extra packages required to build the binaries should go here.
             buildInputs = [ ];
             ldflags = [
-              "-X github.com/chasoft/xlocal/cmd/xlocal/shared.Version=${version}"
-              "-X github.com/chasoft/xlocal/cmd/xlocal/shared.Commit=${commit}"
+              "-X github.com/chasoft/xlocal/pkg/buildinfo.Version=${version}"
+              "-X github.com/chasoft/xlocal/pkg/buildinfo.Commit=${commit}"
             ];
             modRoot = "./.";
             subPackages = [ "cmd/xlocal" ];
