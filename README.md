@@ -1,544 +1,247 @@
 # 🏠 localias
 
 ![Latest Version](https://badgers.space/badge/latest%20version/v3.0.0/blueviolet?corner_radius=m)
-![Golang](https://badgers.space/badge/golang/1.21+/blue?corner_radius=m)
+![Golang](https://badgers.space/badge/golang/1.24+/blue?corner_radius=m)
 
-Localias is a tool for developers to securely manage local aliases for development servers.
+An all-in-one CLI & interactive TUI to manage pretty local HTTPS domains for development servers — without ports, manual `/etc/hosts` editing, or certificate headaches.
 
-Use Localias to redirect `https://server.test` &rarr; `http://localhost:3000` in your browser and on your command line. 
-
-<img width="464" alt="iTerm showing the most basic usage of Localias" src="https://github.com/peterldowns/localias/assets/824173/5b0121df-237e-47e7-92b8-d09017fcf95f.png">
+Redirect `https://myapp.test` (or `https://anh.go`) &rarr; `http://localhost:5173` in your browser and command line, with guided setup, automatic Vite/Astro `allowedHosts` patching, multi-service path routing, and built-in diagnostics.
 
 ### Major Features
-- **Interactive All-in-One TUI & Guided Setup Wizard**: run bare `localias` (or `localias setup`) to walk through Linux `setcap`, port discovery, safe domain suffixes (with remembered default suffix), `/etc/hosts` sync, CA trust, and auto-start on boot.
-- **One-Command Project Onboarding (`localias link`) & Vite/Astro Shortcut (`localias config [path]`)**: auto-detects project slug, dev port, and `vite.config.*` / `astro.config.*`, reloads the proxy, and updates `server.allowedHosts` with a diff preview.
-- **Multi-Service Path Routing**: route multiple local services under one domain (`localias set anh.go 5173 --route /api/*=8080 --reload`) via Caddy `handle_path`.
-- **Built-in `localias doctor` & Daily Shortcuts**: diagnoses `setcap`, ports 80/443 conflicts, `/etc/hosts` drift, root CA & Firefox trust (`policies.json` auto-fix), and upstream ports — plus `localias open`, `localias test`, `localias logs -f`, and `localias service install`.
-- Use convenient names, without ports, in your URLs
-- Serve your development website behind TLS, minimizing differences between development and production.
-  - No more CORS problems!
-  - Set secure cookies!
-- Works on MacOS, Linux, and even WSL2 (!)
-- Automatically provisions and installs TLS certificates for all of your aliases
-  by default.
-- Automatically updates `/etc/hosts` as you add and remove aliases, so that they
-  work with all of your tools.
-- Runs in the foreground or as a background daemon process, your choice.
-- Supports shared configuration files so your whole team can use the same
-  aliases for your development services.
-- Proxies requests and generates TLS certs with
-  [`caddy`](https://caddyserver.com/) so it's fast and secure by default.
-- Serves `.local` domains over mDNS, so you can visit your development
-  servers from your phone or any other device connected to the same network.
+- **Interactive All-in-One TUI & Guided Setup Wizard**: run bare `localias` (or `localias setup`) to walk step-by-step through Linux `setcap`, port discovery, safe domain suffixes (with remembered default suffix), `/etc/hosts` sync, local CA trust, and auto-start on boot.
+- **One-Command Project Onboarding (`localias link`)**: `cd` into any repo and run `localias link` to auto-detect project slug & dev port, register the alias, reload the proxy, and update `vite.config.*` / `astro.config.*`.
+- **Automatic Vite & Astro Config Updater (`localias config [path]`)**: detects `vite.config.*` and `astro.config.*`, previews a colorized diff, and safely updates `server.allowedHosts` (exact domain or wildcard suffix like `.go`).
+- **Multi-Service Path Routing**: route multiple local ports under one domain (`localias set anh.go 5173 --route /api/*=8080 --reload`) using Caddy `handle_path`.
+- **Built-in Diagnostics & Auto-Fix (`localias doctor`)**: checks Linux `setcap`, port `80`/`443` conflicts, daemon state, `/etc/hosts` sync, root CA, Firefox trust (`policies.json` auto-fix), auto-start service, suffix caveats, and upstream dev ports — plus an interactive troubleshooting guide pre-filled with your aliases.
+- **Daily Shortcuts**: `localias open`, `localias test`, `localias logs -f`, `localias service install`, and `localias set/rm --reload`.
+- **Zero-Friction HTTPS via [`caddy`](https://caddyserver.com/)**: single static binary, works on Linux, macOS, and WSL2, updates `/etc/hosts` automatically, supports shared `.localias.yaml` files per git repo, and broadcasts `.local` domains over mDNS.
 
+---
 
-# Install
+# Install & Build
 
-#### Homebrew:
+### Build & install locally from source (Go 1.24+)
 ```bash
-# install it
-brew install peterldowns/tap/localias
+git clone https://github.com/chasoft/localias.git
+cd localias
+
+# 1-command build + install to ~/.local/bin/localias + Linux setcap:
+make install
 ```
 
-#### Golang:
-```bash
-# run it
-go run github.com/peterldowns/localias/cmd/localias@latest --help
-# install it
-go install github.com/peterldowns/localias/cmd/localias@latest
-```
+Other `make` shortcuts: `make build`, `make test`, `make vet`, `make dev`, `make clean` (or `make help` to list all).
 
-#### Nix (flakes):
-```bash
-# run it
-nix run github:peterldowns/localias -- --help
-# install it
-nix profile install --refresh github:peterldowns/localias
-```
+*(Manual equivalent without `make`: `go build -ldflags "$(./scripts/golang-ldflags.sh)" -o ./bin/localias ./cmd/localias && install -m 0755 ./bin/localias ~/.local/bin/localias && sudo setcap 'cap_net_bind_service=+ep' ~/.local/bin/localias`.)*
 
-#### Manually download binaries
-Visit [the latest Github release](https://github.com/peterldowns/localias/releases/latest) and pick the appropriate binary. Or, click one of the shortcuts here:
-- [darwin-amd64](https://github.com/peterldowns/localias/releases/latest/download/localias-darwin-amd64)
-- [darwin-arm64](https://github.com/peterldowns/localias/releases/latest/download/localias-darwin-arm64)
-- [linux-amd64](https://github.com/peterldowns/localias/releases/latest/download/localias-linux-amd64)
-- [linux-arm64](https://github.com/peterldowns/localias/releases/latest/download/localias-linux-arm64)
+### Other install options
+- **Homebrew:** `brew install peterldowns/tap/localias`
+- **Go:** `go install github.com/peterldowns/localias/cmd/localias@latest`
+- **Nix (flakes):** `nix profile install --refresh github:peterldowns/localias`
 
-# How does it work?
-
-Localias has two parts:
-- the configuration file
-- the proxy server
-
-The configuration file is where Localias keeps track of your aliases, and to which local ports they should be pointing. The proxy server then runs and actually proxies requests based on the configuration.
-
-### configuration file
-Every time you run `localias`, it looks for a config file in the following places, using the first one that it finds:
-
-- If you pass an explicit `--configfile <path>`, it will attempt to use `<path>`
-- If you set an environment variable `LOCALIAS_CONFIGFILE=<path>`, it will attempt to use `<path>`
-- If your current directory has `.localias.yaml`, it will use `$pwd/.localias.yaml`
-- If you are in a git repository and there is a `.localias.yaml` at the root of the repository, use `$repo_root/.localias.yaml`
-- Otherwise, use `$XDG_CONFIG_HOME/localias.yaml`, creating it if necessary.
-  - On MacOS, this defaults to `~/Library/Application\ Support/localias.yaml`
-  - On Linux or on WSL, this defaults to `~/.config/localias.yaml`
-
-This means that your whole dev team can share the same aliases by adding `.localias.yaml` to the root of your git repository.
-
-To show the configuration file currently in use, you can run
-
-```bash
-# Print the path to the current configuration file
-localias debug config
-# Print the contents of the current configuration file
-localias debug config --print
-```
-
-The following commands all interact directly with the configuration file:
-
-```shell
-# add or edit an alias
-localias set <alias> <port>
-# clear all aliases
-localias clear
-# list all aliases
-localias list
-# remove an alias
-localias remove <alias>
-# import all the aliases from another config file
-localias import path/to/another/config/localias.yaml
-```
-
-The configuration file is just a YAML map of `<alias>: <port>`! For example, this is a valid configuration file:
-
-```yaml
-bareTLD: 9003 # serves over https and http
-implicitly_secure.test: 9002 # serves over https and http
-https://explicit_secure.test: 9000 # serves over https and http
-http://explicit_insecure.test: 9001 # serves over http only
-```
-
-### proxy server
-
-When you execute `localias run` or `localias start` to run the proxy server, Localias performs the following operations:
-
-- Reads the current Localias configuration file to find all the current aliases and the ports to which they're pointing.
-- Checks the `/etc/hosts` file to make sure that every alias is present
-  - Adds any new aliases that aren't already present
-  - Removes any old aliases that are no longer in the Localias config
-  - Only updates the file if any changes were made, since this requires `sudo` privileges.
-- Runs the Caddy proxy server
-  - If Caddy has not already generated a local root certificate:
-    - Generate a local root certificate to sign TLS certificates
-    - Install the local root certificate to the system's trust stores, and the Firefox certificate store if it exists and an be accessed.
-  - Generate a Caddy configuration telling it how to redirect each alias to the correct local port.
-  - Generate and sign TLS certificates for each of the aliases currently in use
-  - Bind to ports 80/443 in order to proxy requests
-
-Localias requires elevated privileges to perform these actions as part of running the proxy server:
-- Edit `/etc/hosts`
-- Install the locally generated root certificate to your system store
-- Bind to ports 80/443 in order to run the proxy server
-
-When you run Localias, each time it needs to do these things, it will open a subshell using `sudo` to perform these actions, and this will prompt you for your password. Localias *does not read or interact with your password*.
-
-Localias is entirely local and performs no telemetry.
+---
 
 # Quickstart
 
-## Running the server for the first time
-
-After installing `localias`, you will need to configure some aliases. For this quickstart example, we'll assume that you're running a local http frontend devserver on `http://localhost:3000`, and that you'd like to be able to access it at `https://frontend.test` in your browser and via tools like `curl`.
-
-First, create the alias:
-
-```console
-$ localias set frontend.test 3000
-[added] frontend.test -> 3000
-```
-
-You can check to see that it was added correctly:
-
-```console
-$ localias list
-frontend.test -> 3000
-```
-
-That's it in terms of configuration!
-
-Now, start the proxy server. You can do this in the foreground with `localias run` (and stop it with `ctrl-c`) or you can start the server in the background with `localias start`. For the purposes of this quickstart, we'll do it in the foreground.
-
-```console
-$ localias run
-# some prompts to authenticate as root
-# ... lots of server logs like this:
-2023/05/02 23:12:58.218 INFO    tls.obtain      acquiring lock  {"identifier": "frontend.test"}
-2023/05/02 23:12:58.229 INFO    tls.obtain      lock acquired   {"identifier": "frontend.test"}
-2023/05/02 23:12:58.230 INFO    tls.obtain      obtaining certificate   {"identifier": "frontend.test"}
-2023/05/02 23:12:58.230 INFO    tls.obtain      certificate obtained successfully       {"identifier": "frontend.test"}
-2023/05/02 23:12:58.230 INFO    tls.obtain      releasing lock  {"identifier": "frontend.test"}
-# process is now waiting for requests
-```
-
-This will prompt you to authenticate at least once. Each time Localias runs, it will
-
-- Automatically edit your `/etc/hosts` file and add entries for each of your aliases.
-- Sign TLS certificates for your aliases, and generate+install a custom root certificate to your system if it hasn't done so already. 
-
-Each of these steps requires sudo access. But starting/stopping Localias will only prompt for sudo when it needs to, so if you hit `control-C` and restart the process you won't get prompted again:
-
-```console
-^C
-$ localias run
-# ... lots of server logs
-# ... but no sudo prompts!
-```
-
-Congratulations, you're done! Start your development servers (or just one of them) in another console. You should be able to visit [`https://frontend.test`](https://frontend.test) in your browser, or make a request with `curl`, and see everything work perfectly\*.
-
-\* *are you using Firefox, or are you on WSL? See the notes below for how to do the one-time install of the localias root certificate*
-
-## Running as a daemon
-
-Instead of explicitly running the proxy server as a foreground process with `localias run`, you can also run Localias in the background with `localias start`. You can interact with this daemon with the following commands:
-
-```shell
-# Start the proxy server as a daemon process
-localias start
-# Show the status of the daemon process
-localias status
-# Apply the latest configuration to the proxy server in the daemon process
-localias reload
-# Stop the daemon process
-localias stop
-```
-
-When running as a daemon process, if you make any changes to your configuration you
-will need to explicitly reload the daemon:
-
-```shell
-# Start with frontend.test -> 3000
-localias set frontend.test 3000
-localias start
-# Update frontend.test -> 4004. 
-localias set frontend.test 4004
-# The daemon will still be running with frontend.test -> 3000, so
-# to apply the new changes you'll need to reload it
-localias reload
-```
-
-# Using the CLI 
-
-`localias` has many different subcommands, each of which is documented
-(including usage examples). To see the available subcommands, run `localias`. To
-see help on any command, you can run `localias help $command` or
-`localias $command --help`. 
-
-```console
-$ localias
-securely manage local aliases for development servers
-
-Usage:
-  localias [flags]
-  localias [command]
-
-Examples:
-  # Add an alias forwarding https://secure.test to http://127.0.0.1:9000
-  localias set secure.test 9000
-  # Update an existing alias to forward to a different port
-  localias set secure.test 9001
-  # Remove an alias
-  localias rm secure.test
-  # List all aliases
-  localias list
-  # Clear all aliases
-  localias clear
-  # Import aliases from another config file
-  localias import path/to/another/config/localias.yaml
-  
-  # Start the proxy server as a daemon process
-  localias start
-  # Show the status of the daemon process
-  localias status
-  # Apply the latest configuration and relaunch the daemon process
-  localias reload
-  # Stop the daemon process
-  localias stop
-  # Run the proxy server in the foreground
-  localias run
-
-Available Commands:
-  clear       clear all aliases
-  help        Help about any command
-  import      import all aliases from another config file
-  list        list all aliases
-  rm          remove an alias
-  run         run the proxy server in the foreground
-  set         add or edit an alias
-  start       start the proxy server as a daemon process
-  status      show the status of the daemon process
-  stop        stop the daemon process
-  version     show the version of this binary
-
-Flags:
-  -c, --configfile string   path to the configuration file to edit
-  -h, --help                help for localias
-  -v, --version             version for localias
-
-Use "localias [command] --help" for more information about a command.
-```
-
-# Errata
-
-## Why build this?
-
-Localias is the tool I've always wanted to use for local web development. After years of just visiting `localhost:8080`, I finally got around to looking for a solution, and came across [hotel](https://github.com/typicode/hotel) (unmaintained) and its fork [chalet](https://github.com/jeansaad/chalet) (maintained). These are wonderful projects that served as inspiration for Localias, but I think Localias is implemented in a better and more useful way.
-
-Finally, [my friend Justin wanted this to exist, too](https://twitter.com/jmduke/status/1628034461605539840?s=20):
-
-> I swear there's a tool that lets me do:
-> 
-> localhost:8000 → application.local  
-> localhost:3000 → marketing.local  
-> localhost:3002 → docs.local  
-> 
-> But I can't for the life of me remember the name of it. Does anyone know what I'm talking about?
-
-## Why not hotel/chalet?
-Localias is designed to replace alternative tools like [hotel](https://github.com/typicode/hotel)/[chalet](https://github.com/jeansaad/chalet). Hotel is no longer maintained, and Chalet is a fork of Hotel with basically the same features. I think Localias compares favorably:
-
-  - Localias is a single binary. Hotel requires a working NodeJS runtime.
-  - Localias works by modifying `/etc/hosts` (and the windows equivalent), which makes it easy to observe and debug. Hotel requires you to configure itself as a proxy in your browser or in your operating system.
-    - Aliases configured with Localias will also work in command-line scipts or requests sent by programs like `curl`. Hotel aliases only work in your browser.
-  - Localias allows you to create any number of aliases on different TLDs at the same time. Hotel only allows you to use one TLD.
-  - Localias will generate a root certificate and any necessary certificates for each alias, and install the root certificate in your system store so you do not see any warnings about invalid self-signed certificates. Hotel does not do any TLS signing.
-  - Localias will automatically discover configuration files committed to your git repository, which makes it easy to share a configuration with you development team. Hotel does not allow for shared configuration files.
-  - Localias does not attempt to do any kind of process management or launching, leaving that entirely up to you. Hotel attemps to run and manage processes for you.
-
-
-## Domain conflicts and HSTS
-
-When using Localias, you **should not** create aliases with the same name as existing websites. For instance, if you're working on a website hosted in production at `https://example.com`, you really do not want to create a local alias for `example.com` to point to your development server. If you do,
-your browser may do things you don't expect:
-
-- Your development cookies will be included in requests to production, and vice-versa. If you are turning localias off/on and switching between
-  development and production, these cookies will conflict with each other and generally make you and your website extremely confused.
-- If your production website uses [HSTS / certificate pinning](https://en.wikipedia.org/wiki/HTTP_Strict_Transport_Security), you will see
-  very scary errors when trying to use it as a local alias for a development server. This is because localias will be serving content with a different
-  private key, but HSTS explicitly tells your browser to disallow this.
-
-In general, it's best to avoid this problem entirely and use aliases that end in [`.test`](https://en.wikipedia.org/wiki/.test), [`.example`](https://en.wikipedia.org/wiki/.example), [`.localhost`](https://en.wikipedia.org/wiki/.localhost), or some other TLD that is not in use.
-
-## `.local` domains
-Thanks to ["mDNS", or "multicast
-dns"](https://en.wikipedia.org/wiki/Multicast_DNS), any aliases that you create
-that end in `.local` will be broadcast to your entire network. This makes it
-easy to visit a development server from any other device, including your phone,
-which makes testing responsive websites really easy. All you need to do is create
-an alias ending in `.local`:
-
-```console
-$ localias add frontend.local 8080
-[added] frontend.local -> 8080
-$ localias add http://insecure.local 8080
-[added] http://insecure.local 8080
-```
-
-When you visit a secure local alias from another device, you may be prompted with
-a certificate warning. You should feel free to accept the warning and continue
-on to the site, which is just your local development site.
-
-### WSL2 support for mDNS
-
-By default, WSL2 environments are behind a NAT layer that breaks mDNS support. This means
-that when you run localias inside WSL2 and have an alias configured for `frontend.local`:
-
-- programs inside your WSL2 container can access `frontend.local`
-- programs in your Windows environment (like your browser) can access `frontend.local`
-- other devices on your network (like your phone's browser) **cannot access** `frontend.local`.
-
-This is frustrating, and I'm sorry that it doesn't work better by default. As of
-Windows 11, there seems to be a [Mirrored Mode Networking
-option](https://learn.microsoft.com/en-us/windows/wsl/networking#mirrored-mode-networking)
-that claims "multicast support", but I'm not sure if this will fix the problem.
-Localias has [an open Github
-Issue](https://github.com/peterldowns/localias/issues/36) for this problem,
-please comment there if you have been able to make this work.
-
-## The Localias Root Certificate and System Trust Stores
-Localias's proxy server, Caddy, automatically generates certificates for any
-secure aliases you'd like to make. When Localias runs it will make sure that
-its root signing certificate is installed in the system store on Mac and Linux.
-If your browser reads from the system store to determine which certificate
-authorities to trust, this means that everything will work nicely for you out
-of the box.
-
-This means that if you're using Safari/Edge/Chrome on MacOS/Linux, you're good
-to go, and you will see a nice "verified" or "secure" status when you visit one
-of your secure aliases in your browser.
-
-### WSL
-When you run Localias inside of WSL, so basically inside of a Linux virtual
-machine with a Windows host, Caddy will generate certificates and install them
-to the Linux VM's trust store, but not to the parent Windows host. This means
-that if you're using a browser running in Windows, you will see a certificate
-warning if you visit a secure alias.
-
-You can fix this by explicitly installing the Localias root certificate to your
-Windows machine's certificate store. You can do this with the following
-command, which will prompt you to authorize it as an administrator:
+## 1. Interactive TUI & Guided Setup (Recommended)
+Just run `localias` in your terminal:
 
 ```bash
-localias debug cert --install
+localias
 ```
 
-### Firefox
-Firefox [does not trust the system certificate store by
-default](https://blog.mozilla.org/security/2019/02/14/why-does-mozilla-maintain-our-own-root-certificate-store/).
-This means that unfortunately, if you visit you secure alias, you will see a
-warning that the certificate is invalid.
+- On **first run** (or if Linux `setcap` is missing), `localias` launches the **Guided Setup Wizard** (`localias setup`):
+  1. Checks OS/WSL and grants Linux `cap_net_bind_service` (`sudo setcap`) if needed.
+  2. Checks for port `80`/`443` conflicts.
+  3. Scans currently running local dev ports and walks you through creating your first alias (with suffix guardrails against `.dev`/`.app` HSTS preload and Linux `.local` Avahi conflicts).
+  4. Syncs `/etc/hosts`, installs Caddy's Localias Root CA (plus Windows cert install on WSL), starts the proxy, and probes `https://<alias>`.
+  5. Optionally installs an auto-start service (`systemd --user` on Linux, `launchd` on macOS).
+- On **subsequent runs**, `localias` opens the **4-tab Interactive Dashboard** (`localias ui`):
+  - **1 · Aliases**: live daemon/setcap/autostart badges, upstream port health, `/etc/hosts` sync, and one-key actions (`a` add, `e` edit, `d` delete, `v` Vite/Astro config, `s` start/stop, `r` reload, `t` live test, `o` open browser, `W` setup wizard).
+  - **2 · Doctor**: live health checks with `[f]` one-key auto-fixes (`setcap`, start proxy, sync `/etc/hosts`, Firefox trust, auto-start service).
+  - **3 · Troubleshoot**: interactive reference for common gotchas pre-filled with your actual aliases and paths.
+  - **4 · Logs**: scrollable viewer for `daemon.log`.
 
-On MacOS/Linux, Firefox can be configured to trust the system store by changing
-a configuration setting.
-
-1. Open Firefox
-1. Visit `about:config`
-1. Set
-   ```
-   security.enterprise_roots.enabled = true
-   ```
-1. Quit and re-open Firefox
-
-Altenately, or if you're using Firefox on Windows to try to browse to a server
-running in WSL, you can manually add the Localias root certificate to Firefox.
-You will need to do this if you're using WSL, since Firefox on Windows does not
-read from the system trust store.
-
-1. Find the path to the root certificate being used by Localias. If you're on MacOS or Linux, run:
-
-   ```console
-   $ localias debug cert
-   /Users/pd/Library/Application Support/localias/caddy/pki/authorities/local/root.crt
-   ```
-   to print the path to the certificate.
-
-   In WSL, you'll need to convert this to a Windows file path using the `wslpath` tool:
-
-   ```console
-   $ wslpath -w $(localias debug cert)
-   \\wsl$\Ubuntu-20.04\home\pd\.local\state\localias\caddy\pki\authorities\local\root.crt
-   ```
-   Copy this path to the clipboard.
-1. In Firefox, visit *Settings > Privacy & Security > Security > Certificates*,
-   or visit *Settings* and search for "certificates".
-1. Click *View Certificates*
-1. Under the *Authorities* tab, click *Import...*. This will open a filepicker dialog.
-
-   - On MacOS: hit "Cmd+Shift+G" to open a filepath dialog. Paste the path you copied earlier to select the `root.crt`.
-   - On Windows: in the "Name" field, paste the path to the root certificate that you copied earlier.
-
-   Click *Open*.
-1. Check the box next to *Trust this CA to identify websites.* then click *OK*.
-
-You should now see "localias" listed as a certificate authority. If you visit a
-secure alias, you should see that the certificate is trusted and no errors or
-warnings are displayed.
-
-
-## Allow Localias to bind to ports 443/80 on Linux
-Localias works by proxying requests from ports 80 and 443 to your development
-servers. When you run Localias, it therefore will attempt to listen on ports 80
-and 443. On Linux you may not be allowed to do this by default -- you may see an
-error like:
-
-```console
-$ localias run
-# ... some informational output
-error: loading new config: http app module: start: listening on :443: listen tcp :443: bind: permission denied
-```
-
-or you may notice that starting the daemon does not result in a running daemon
-```console
-$ localias start
-$ localias status
-daemon is not running
-```
-
-To fix this, after installing or upgrading Localias, you can use capabilities
-to grant the `localias` binary permission to bind on these privileged ports:
+## 2. One-Command Project Onboarding (`localias link`)
+`cd` into any web project and run:
 
 ```bash
-sudo setcap CAP_NET_BIND_SERVICE=+eip $(which localias)
+cd ~/projects/my-app
+localias link
 ```
 
-For more information, view the [arch man pages for `capabilities`](https://man.archlinux.org/man/capabilities.7#CAP_NET_BIND_SERVICE) and [this Stackoverflow answer](https://stackoverflow.com/a/414258).
+`localias link` automatically:
+1. Infers the domain name (`my-app.<default-suffix>`) and dev port from `astro.config.*`, `vite.config.*`, or `package.json`.
+2. Saves the alias (and remembers your preferred suffix in `~/.config/localias-prefs.yaml`).
+3. Syncs `/etc/hosts` and reloads the proxy.
+4. Detects `vite.config.*` / `astro.config.*`, previews the diff, and adds the domain to `server.allowedHosts`.
+5. Offers to open the new `https://...` URL in your browser.
 
-## error: localias could not start successfully
-
-If you've tried running `localias run` and see this error:
-
-```console
-$ localias run
-error: localias could not start successfully. Most likely there is another instance of
-localias or some other kind of proxy or server listening to ports 443/80, which
-is preventing another instance from starting. Common causes:
-
-- You have another instance of localias running in a different terminal
-- You have a proxy server like Caddy, Nginx, or Apache running
-- There is a bug in localias
-
-Please see the https://github.com/peterldowns/localias README for some
-diagnostics and ideas for how to debug this.
+Non-interactive form:
+```bash
+localias link . --alias myapp.go --port 5173 --yes
 ```
 
-Or you've tried to start the daemon `localias start` but no daemon gets started:
+## 3. Update Vite / Astro `allowedHosts` (`localias config`)
+Already have an alias and just want to fix Vite/Astro's `"Blocked request. This host is not allowed"` error for a repo?
 
-```console
-$ localias start
-$ localias status
-daemon is not running
+```bash
+cd ~/projects/my-app
+localias config                   # interactive: detects config, picks or creates alias, previews diff
+
+# Or point to any repo / config file directly:
+localias config ~/projects/my-app
+localias config . -a anh.go --dry-run
+localias config ./apps/web -a anh.go --wildcard --yes   # adds ".go" for all *.go domains
 ```
 
-Then most likely some other process is bound to ports 443/80, preventing
-localias from starting up correctly. The only way localias will start is if it
-is able to bind to these ports, which it needs to do to act as a proxy.
+*(You can also run `localias vite [alias] [repo-path]` or press `v` on any alias in the TUI dashboard.)*
 
-To find out if there are any other instances of localias running, use `ps`. In
-this example, the first result is an instance of localias, and the second result
-is the `grep` process itself.
+## 4. Multi-Service Path Routing
+Route multiple local ports under a single domain using Caddy's `handle_path`:
 
-```console
-$ ps aux | grep -i localias
-pd               39020   0.0  0.1 409289408  38736 s003  S+    1:42PM   0:00.09 localias run
-pd               39198   0.0  0.0 407965536    624 s005  R+    1:47PM   0:00.00 grep -i localias
+```bash
+# Route / -> localhost:5173 and /api/* -> localhost:8080 and reload immediately
+localias set anh.go 5173 --route /api/*=8080 --reload
+
+# Append another path route onto an existing alias
+localias set anh.go/ws/* 9090 --reload
 ```
 
-You can find out what services are listening on your ports by using `lsof`. In this example,
-there the results show that there is an instance of localias bound to both port 80 and port 443:
-
-```console
-$  lsof -Pn | grep -E '\*:443|\*:80'
-localias  39020   pd    9u     IPv6 0xb3abbd50442d943f       0t0                 TCP *:443 (LISTEN)
-localias  39020   pd   11u     IPv6 0xb3abbd4b78f6ba3f       0t0                 UDP *:443
-localias  39020   pd   12u     IPv6 0xb3abbd50442da23f       0t0                 TCP *:80 (LISTEN)
+This writes clean, human-readable YAML to your config file:
+```yaml
+anh.go:
+  /: 5173
+  /api/*: 8080
+  /ws/*: 9090
 ```
 
-In order for localias to start, you'll have to kill the process that is
-interfering and binding to these ports.
+## 5. Daily Shortcuts & Diagnostics
+```bash
+localias open                   # open an alias in your default browser
+localias test                   # verify /etc/hosts, upstream ports, DNS, TLS, and HTTP status
+localias logs -f                # tail/follow daemon logs live
+localias doctor                 # interactive diagnostics & one-key auto-fixes
+localias doctor --plain         # plain non-interactive diagnostics (CI / scripts)
+localias service install        # auto-start proxy on login/reboot (systemd / launchd)
+localias service status         # check auto-start service state
+localias service uninstall      # disable & remove auto-start service
+```
 
-## Using Localias in GitHub Actions
+## 6. Scriptable CLI & Daemon Commands
+All traditional non-interactive commands remain fully supported:
 
-Running Localias in GitHub Actions CI environments enables testing with URLs that mirror production setups. While Localias works well in CI, there are some Ubuntu-specific quirks around self-signed SSL certificate handling that require special attention.
+```bash
+localias set frontend.test 3000 --reload   # add/update alias and reload immediately
+localias set http://plain.test 9001        # HTTP-only alias
+localias rm frontend.test --reload         # remove alias and reload immediately
+localias list                              # list all aliases
+localias clear                             # remove all aliases
+localias import path/to/localias.yaml      # import aliases from another config file
 
-For a complete, working implementation including certificate warming procedures and chromium testing with backoff mechanisms, see the community-maintained [github-action-localias](https://github.com/iloveitaly/github-action-localias) action. This action handles the edge cases around certificate installation and NSS databases in GitHub Actions runners.
+localias start                             # start/reload background daemon (aliases: reload, restart, up)
+localias status                            # check daemon PID
+localias stop                              # stop background daemon (alias: down)
+localias run                               # run proxy in the foreground (Ctrl-C to stop)
+```
 
-# General reading / links / sources
+---
 
-- https://blog.mozilla.org/security/2019/02/14/why-does-mozilla-maintain-our-own-root-certificate-store/
-- https://support.mozilla.org/en-US/kb/setting-certificate-authorities-firefox
-- https://wiki.mozilla.org/CA/AddRootToFirefox#Windows_Enterprise_Support
-- https://adamtheautomator.com/windows-certificate-manager/
-- https://stackoverflow.com/a/49553299
-- https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/certutil
-- https://github.com/christian-korneck/firefox_add-certs
-- https://rud.is/b/2021/04/24/making-macos-universal-apps-with-universal-golang-static-libraries/
-- https://caddyserver.com/docs/automatic-https#overview
+# Command Reference
+
+Run `localias -h` (or `localias <command> --help`) for detailed flags and examples:
+
+| Command | Aliases | Description |
+| --- | --- | --- |
+| `localias` | — | Launch Setup Wizard (first run) or Interactive Dashboard (TTY); prints help in non-TTY |
+| `localias setup` | `init`, `wizard` | Run the guided step-by-step setup wizard |
+| `localias ui` | `tui`, `dashboard` | Open the 4-tab interactive TUI dashboard |
+| `localias link [path]` | — | One-command project onboarding (alias + reload + Vite/Astro config) |
+| `localias config [path]` | `cfg`, `configure` | Detect & update Vite/Astro `server.allowedHosts` in current folder or `[path]` |
+| `localias vite [alias] [path]` | `allow`, `allow-host` | Update Vite/Astro `server.allowedHosts` for a specific alias |
+| `localias doctor` | `check`, `diagnose` | Run diagnostics, auto-fix issues, and browse troubleshooting guides (`--plain` for text) |
+| `localias test [alias]` | `probe`, `ping` | Test `/etc/hosts`, upstream port(s), DNS, TLS, and HTTP response |
+| `localias open [alias]` | `browse` | Open an alias in the default browser |
+| `localias logs` | `log` | Show (`-n`) or live-follow (`-f`) daemon logs |
+| `localias service` | — | Manage auto-start on boot (`install`, `uninstall`, `status`) |
+| `localias set` | `add`, `upsert`, `update`, `edit` | Add/update an alias (supports `--route /path/*=port` and `--reload`) |
+| `localias rm` | `remove`, `delete` | Remove alias(es) (supports `--reload`) |
+| `localias list` | `l`, `ls`, `show` | List all aliases |
+| `localias clear` | — | Clear all aliases |
+| `localias import` | — | Import aliases from another config file |
+| `localias start` | `reload`, `restart`, `up` | Sync `/etc/hosts` and start/reload the background daemon |
+| `localias stop` | `down` | Stop the background daemon |
+| `localias status` | `ps` | Show daemon status |
+| `localias run` | — | Run the proxy server in the foreground |
+| `localias debug` | — | Inspect config path/contents, `/etc/hosts`, and root CA cert |
+
+---
+
+# How It Works
+
+Localias has two parts:
+- **Configuration file** (`localias.yaml`)
+- **Embedded Caddy proxy server** (with local PKI/CA + `/etc/hosts` manager + mDNS)
+
+### Configuration file lookup order
+Every time you run `localias`, it uses the first config file it finds:
+1. `--configfile <path>` flag
+2. `LOCALIAS_CONFIGFILE=<path>` environment variable
+3. `./.localias.yaml` in the current directory
+4. `<git-repo-root>/.localias.yaml`
+5. `$XDG_CONFIG_HOME/localias.yaml` (`~/.config/localias.yaml` on Linux/WSL, `~/Library/Application Support/localias.yaml` on macOS)
+
+User-level CLI preferences (such as your remembered default suffix) are stored separately in `$XDG_CONFIG_HOME/localias-prefs.yaml` (overrideable via `LOCALIAS_SUFFIX=.go`), keeping shared `.localias.yaml` files clean.
+
+### YAML syntax
+```yaml
+# Single-port aliases
+bareTLD: 9003                       # serves over https and http
+implicitly_secure.test: 9002        # serves over https and http
+https://explicit_secure.test: 9000  # serves over https and http
+http://explicit_insecure.test: 9001 # serves over http only
+
+# Multi-service path routing
+anh.go:
+  /: 5173
+  /api/*: 8080
+```
+
+Localias is entirely local and performs no telemetry. Elevated privileges (`sudo`) are only requested when modifying `/etc/hosts`, installing system/Firefox trust policies, or setting `cap_net_bind_service` on Linux.
+
+---
+
+# Troubleshooting & Gotchas
+
+Run `localias doctor` to diagnose most issues automatically. Quick reference:
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| `DNS_PROBE_FINISHED_NXDOMAIN` | Proxy wasn't started/reloaded after adding alias | `localias start` (or use `localias set ... --reload`) |
+| `not allowed to bind to ports 443/80` | Linux privileged ports | `localias setup` or `sudo setcap 'cap_net_bind_service=+ep' "$(which localias)"` (re-run after binary updates) |
+| `Blocked request. This host is not allowed` | Vite / Astro host check | Run `localias config` inside the repo, then restart the dev server |
+| Config change has no effect | Stale dev server still holds the port | `ss -ltnp \| grep :<port>` (Linux) or `lsof -nP -iTCP:<port> -sTCP:LISTEN` (macOS), kill & restart |
+| `/etc/hosts` is set but Chrome still fails | Chrome Secure DNS (DoH) | Turn off "Use secure DNS" in `chrome://settings/security` |
+| Certificate warning in Firefox | Firefox ignores OS trust store by default | Press `[f]` on the Firefox check in `localias doctor` (writes `policies.json`), or set `security.enterprise_roots.enabled = true` in `about:config` and restart Firefox |
+| Certificate warning on Windows browser (WSL) | Windows host trust store lacks Linux VM CA | Run `localias debug cert --install` |
+
+### Choosing a domain suffix
+- **Recommended:** `.test`, `.localhost`, `.internal` (reserved — will never become real TLDs), or short non-public suffixes like `.go`.
+- **Avoid:** `.dev`, `.app`, `.page` (real Google TLDs on the browser HSTS preload list) and real production domains (cookie/HSTS conflicts).
+- **`.local` domains:** broadcast over mDNS to your LAN (great for testing on a phone on macOS), but on Linux Avahi/mDNS can cause slow or flaky lookups.
+
+### Running tests
+```bash
+go test ./...
+```
+
+### Using Localias in GitHub Actions
+For CI testing with Chromium and Ubuntu NSS certificate handling, see the community-maintained [github-action-localias](https://github.com/iloveitaly/github-action-localias) action.
+
+---
+
+# References
+- [Caddy Automatic HTTPS](https://caddyserver.com/docs/automatic-https#overview)
+- [Vite `server.allowedHosts`](https://vite.dev/config/server-options#server-allowedhosts)
+- [Astro `server.allowedHosts`](https://docs.astro.build/en/reference/configuration-reference/#serverallowedhosts)
+- [Linux `capabilities(7)` — `CAP_NET_BIND_SERVICE`](https://man.archlinux.org/man/capabilities.7#CAP_NET_BIND_SERVICE)
+- [Firefox Root Certificate Store](https://blog.mozilla.org/security/2019/02/14/why-does-mozilla-maintain-our-own-root-certificate-store/)

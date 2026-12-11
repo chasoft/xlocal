@@ -39,3 +39,14 @@ build:
   ldflags=$(./scripts/golang-ldflags.sh)
   go build -ldflags "$ldflags" -o bin/localias ./cmd/localias
 
+# build, install to ~/.local/bin/localias, and grant Linux port 80/443 capability
+install: build
+  #!/usr/bin/env bash
+  set -euo pipefail
+  mkdir -p "$HOME/.local/bin"
+  install -m 0755 ./bin/localias "$HOME/.local/bin/localias"
+  if [ "$(uname -s)" = "Linux" ]; then
+    sudo setcap 'cap_net_bind_service=+ep' "$HOME/.local/bin/localias"
+  fi
+  echo "Installed $("$HOME/.local/bin/localias" --version) -> $HOME/.local/bin/localias"
+
