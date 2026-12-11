@@ -91,7 +91,7 @@ func RunDashboard(opts AppOptions, initialTab Tab) error {
 			if res.editingEntry == nil {
 				continue
 			}
-			vRes, vErr := RunViteConfigFlow(res.editingEntry.Alias, res.editingEntry.Port, "")
+			vRes, vErr := RunViteConfigFlow(res.editingEntry.Alias, res.editingEntry.PrimaryPort(), "")
 			if vErr != nil {
 				toast = "✗ Vite/Astro config error: " + vErr.Error()
 				toastErr = true
@@ -139,14 +139,14 @@ func handleAliasFormAction(opts AppOptions, existing *config.Entry) (string, boo
 		if err := runInteractive(sys.SelfCommand(cfg.Path, "start")); err != nil {
 			return fmt.Sprintf("%s %s, but reload failed: %v", verb, formRes.Entry.Alias, err), true
 		}
-		statusMsg = fmt.Sprintf("✓ %s %s → localhost:%d and reloaded proxy",
-			verb, domain.DisplayURL(formRes.Entry.Alias), formRes.Entry.Port)
+		statusMsg = fmt.Sprintf("✓ %s %s → %s and reloaded proxy",
+			verb, domain.DisplayURL(formRes.Entry.Alias), formRes.Entry.TargetDisplay())
 	} else {
-		statusMsg = fmt.Sprintf("✓ %s %s → localhost:%d (press [r] to reload proxy)",
-			verb, domain.DisplayURL(formRes.Entry.Alias), formRes.Entry.Port)
+		statusMsg = fmt.Sprintf("✓ %s %s → %s (press [r] to reload proxy)",
+			verb, domain.DisplayURL(formRes.Entry.Alias), formRes.Entry.TargetDisplay())
 	}
 
-	if viteMsg, viteErr := maybeOfferViteConfig(formRes.Entry.Alias, formRes.Entry.Port); viteMsg != "" {
+	if viteMsg, viteErr := maybeOfferViteConfig(formRes.Entry.Alias, formRes.Entry.PrimaryPort()); viteMsg != "" {
 		if viteErr {
 			return statusMsg + " · " + viteMsg, true
 		}

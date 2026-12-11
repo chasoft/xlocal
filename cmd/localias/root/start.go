@@ -12,7 +12,7 @@ import (
 
 var startCmd = &cobra.Command{ //nolint:gochecknoglobals
 	Use:     "start",
-	Aliases: []string{"reload", "restart"},
+	Aliases: []string{"reload", "restart", "up"},
 	Short:   "start the proxy server as a daemon process",
 	Long: shared.Example(`
 Apply the current configuration and start the proxy server as a daemon process.

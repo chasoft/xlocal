@@ -503,6 +503,15 @@ func (m appModel) runDoctorFix(c doctor.Check) (tea.Model, tea.Cmd) {
 		return m.execSelf("Synced /etc/hosts & reloaded proxy", "start")
 	case doctor.FixInstallWSLCert:
 		return m.execSelf("Installed Localias Root CA into Windows", "debug", "cert", "--install")
+	case doctor.FixFirefoxTrust:
+		ff := sys.CheckFirefoxTrust()
+		cmd, err := sys.FirefoxPolicyInstallCommand(ff.PolicyPath)
+		if err != nil {
+			m.toast = "✗ Firefox policy error: " + err.Error()
+			m.toastError = true
+			return m, nil
+		}
+		return m.execCmd("Enabled Firefox enterprise root CA trust (restart Firefox to apply)", cmd)
 	case doctor.FixInstallService:
 		exe := m.env.ExecutablePath
 		cfgFile := m.opts.ConfigFile
@@ -575,7 +584,7 @@ func (m appModel) View() string {
 
 	if m.confirmDelete && len(m.entries()) > 0 {
 		target := m.entries()[m.aliasCursor]
-		prompt := warnStyle.Render(fmt.Sprintf("Delete alias %q (port %d)?  [y] Yes, delete   [n] Cancel", target.Alias, target.Port))
+		prompt := warnStyle.Render(fmt.Sprintf("Delete alias %q (%s)?  [y] Yes, delete   [n] Cancel", target.Alias, target.TargetDisplay()))
 		sections = append(sections, panelStyle.Width(innerWidth).BorderForeground(colorWarn).Render(prompt))
 	} else if m.toast != "" {
 		style := okStyle
@@ -676,17 +685,14 @@ func (m appModel) renderAliasesTab(width int) string {
 	}
 
 	var rows []string
-	header := fmt.Sprintf("  %-34s %-16s %-14s %s", "URL", "TARGET", "UPSTREAM", "/ETC/HOSTS")
+	header := fmt.Sprintf("  %-32s %-25s %-14s %s", "URL", "TARGET", "UPSTREAM", "/ETC/HOSTS")
 	rows = append(rows, tableHeaderStyle.Render(header))
 	rows = append(rows, mutedStyle.Render(strings.Repeat("─", maxInt(40, width-4))))
 
 	for i, e := range entries {
 		url := domain.DisplayURL(e.Alias)
-		target := fmt.Sprintf("localhost:%d", e.Port)
-		upstream := mutedStyle.Render("○ down")
-		if m.upstreams[e.Port] {
-			upstream = okStyle.Render("● listening")
-		}
+		target := truncate(e.TargetDisplay(), 24)
+		upLabel, upStyled := entryUpstreamStatus(e, m.upstreams)
 		hostStatus := warnStyle.Render("✗ not synced")
 		if m.syncedHosts[domain.Host(e.Alias)] {
 			hostStatus = okStyle.Render("✓ synced")
@@ -697,12 +703,11 @@ func (m appModel) renderAliasesTab(width int) string {
 			prefix = accentStyle.Render("▸ ")
 		}
 
-		// Pad plain columns before applying row highlight for alignment
-		plainURL := truncate(url, 32)
-		line := fmt.Sprintf("%s%-34s %-16s %-23s %s", prefix, plainURL, target, upstream, hostStatus)
+		plainURL := truncate(url, 30)
+		line := fmt.Sprintf("%s%-32s %-25s %-23s %s", prefix, plainURL, target, upStyled, hostStatus)
 		if i == m.aliasCursor {
-			line = selectedRowStyle.Width(width - 4).Render(fmt.Sprintf("▸ %-34s %-16s %-14s %s",
-				plainURL, target, plainUpstream(m.upstreams[e.Port]), plainSynced(m.syncedHosts[domain.Host(e.Alias)])))
+			line = selectedRowStyle.Width(width - 4).Render(fmt.Sprintf("▸ %-32s %-25s %-14s %s",
+				plainURL, target, upLabel, plainSynced(m.syncedHosts[domain.Host(e.Alias)])))
 		}
 		rows = append(rows, line)
 	}
@@ -717,7 +722,7 @@ func (m appModel) renderAliasesTab(width int) string {
 		fmt.Sprintf("%s %s  →  %s",
 			accentStyle.Render("Selected:"),
 			domain.DisplayURL(sel.Alias),
-			fmt.Sprintf("http://127.0.0.1:%d", sel.Port),
+			sel.TargetDisplay(),
 		),
 	)
 	switch assessment.Level {
@@ -898,11 +903,30 @@ func (m appModel) renderFooter() string {
 	return " " + strings.Join(parts, "  ")
 }
 
-func plainUpstream(up bool) string {
-	if up {
-		return "● listening"
+func entryUpstreamStatus(e config.Entry, upstreams map[int]bool) (string, string) {
+	ports := e.Ports()
+	if len(ports) <= 1 {
+		up := len(ports) == 1 && upstreams[ports[0]]
+		if up {
+			return "● listening", okStyle.Render("● listening")
+		}
+		return "○ down", mutedStyle.Render("○ down")
 	}
-	return "○ down"
+	upCount := 0
+	for _, p := range ports {
+		if upstreams[p] {
+			upCount++
+		}
+	}
+	label := fmt.Sprintf("● %d/%d up", upCount, len(ports))
+	switch upCount {
+	case len(ports):
+		return label, okStyle.Render(label)
+	case 0:
+		return "○ 0/" + fmt.Sprintf("%d up", len(ports)), mutedStyle.Render("○ 0/" + fmt.Sprintf("%d up", len(ports)))
+	default:
+		return label, warnStyle.Render(label)
+	}
 }
 
 func plainSynced(ok bool) string {

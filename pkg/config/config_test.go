@@ -1,8 +1,11 @@
 package config
 
 import (
+	"path/filepath"
+	"strings"
 	"testing"
 
+	_ "github.com/caddyserver/caddy/v2/modules/standard"
 	"github.com/peterldowns/testy/assert"
 )
 
@@ -98,4 +101,57 @@ func TestImport(t *testing.T) {
 		{Alias: "c", Port: 4},
 	}
 	assert.Equal(t, expected, cfg.Entries)
+}
+
+func TestMultiRouteRoundtripAndCaddyfile(t *testing.T) {
+	t.Parallel()
+
+	tmpPath := filepath.Join(t.TempDir(), "localias.yaml")
+	cfg := &Config{
+		Path: tmpPath,
+		Entries: []Entry{
+			{Alias: "single.test", Port: 3000},
+			{
+				Alias: "anh.go",
+				Routes: []PathRoute{
+					{Path: "/", Port: 5173},
+					{Path: "/api/*", Port: 8080},
+				},
+			},
+		},
+	}
+	assert.NoError(t, cfg.Save())
+
+	reloaded, err := Open(tmpPath)
+	assert.NoError(t, err)
+	assert.Equal(t, cfg.Entries, reloaded.Entries)
+
+	caddyfile := reloaded.Caddyfile()
+	assert.True(t, strings.Contains(caddyfile, "handle_path /api/*"))
+	assert.True(t, strings.Contains(caddyfile, "reverse_proxy localhost:8080"))
+	assert.True(t, strings.Contains(caddyfile, "handle {"))
+	assert.True(t, strings.Contains(caddyfile, "reverse_proxy localhost:5173"))
+
+	// Validate Caddy itself accepts the generated Caddyfile!
+	cfgJSON, _, err := reloaded.CaddyJSON()
+	assert.NoError(t, err)
+	assert.True(t, len(cfgJSON) > 0)
+}
+
+func TestSetRoutePromotesSinglePortEntry(t *testing.T) {
+	t.Parallel()
+
+	cfg := &Config{
+		Entries: []Entry{
+			{Alias: "anh.go", Port: 5173},
+		},
+	}
+	updated := cfg.SetRoute("anh.go", "/api", 8080)
+	assert.True(t, updated)
+	assert.Equal(t, []PathRoute{
+		{Path: "/", Port: 5173},
+		{Path: "/api/*", Port: 8080},
+	}, cfg.Entries[0].Routes)
+	assert.Equal(t, 5173, cfg.Entries[0].PrimaryPort())
+	assert.Equal(t, []int{5173, 8080}, cfg.Entries[0].Ports())
 }

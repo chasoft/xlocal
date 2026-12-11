@@ -9,9 +9,10 @@ import (
 )
 
 var stopCmd = &cobra.Command{ //nolint:gochecknoglobals
-	Use:   "stop",
-	Short: "stop the daemon process",
-	RunE:  stopImpl,
+	Use:     "stop",
+	Aliases: []string{"down"},
+	Short:   "stop the daemon process",
+	RunE:    stopImpl,
 }
 
 func stopImpl(_ *cobra.Command, _ []string) error {

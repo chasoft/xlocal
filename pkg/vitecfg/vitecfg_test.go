@@ -202,3 +202,29 @@ func TestFormatPreview(t *testing.T) {
 	assert.True(t, strings.Contains(diff, "+ "))
 	assert.True(t, strings.Contains(diff, "X"))
 }
+
+func TestInspectProject(t *testing.T) {
+	t.Parallel()
+
+	dir := filepath.Join(t.TempDir(), "My_Astro App")
+	assert.NoError(t, os.MkdirAll(dir, 0o755))
+	assert.NoError(t, os.WriteFile(filepath.Join(dir, "astro.config.mjs"), []byte(`export default defineConfig({
+  server: { port: 3512 },
+});
+`), 0o644))
+
+	hint := InspectProject(dir)
+	assert.Equal(t, "my-astro-app", hint.Slug)
+	assert.Equal(t, "astro", hint.Framework)
+	assert.Equal(t, 3512, hint.Port)
+	assert.Equal(t, 1, len(hint.Configs))
+
+	// Package.json dev script port fallback
+	dir2 := filepath.Join(t.TempDir(), "web_app")
+	assert.NoError(t, os.MkdirAll(dir2, 0o755))
+	assert.NoError(t, os.WriteFile(filepath.Join(dir2, "package.json"), []byte(`{"scripts":{"dev":"vite --port 5179"},"devDependencies":{"vite":"^6.0.0"}}`), 0o644))
+	hint2 := InspectProject(dir2)
+	assert.Equal(t, "web-app", hint2.Slug)
+	assert.Equal(t, "vite", hint2.Framework)
+	assert.Equal(t, 5179, hint2.Port)
+}

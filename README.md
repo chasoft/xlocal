@@ -10,10 +10,10 @@ Use Localias to redirect `https://server.test` &rarr; `http://localhost:3000` in
 <img width="464" alt="iTerm showing the most basic usage of Localias" src="https://github.com/peterldowns/localias/assets/824173/5b0121df-237e-47e7-92b8-d09017fcf95f.png">
 
 ### Major Features
-- **Interactive All-in-One TUI & Guided Setup Wizard**: run bare `localias` (or `localias setup`) to walk through Linux `setcap`, port discovery, safe domain suffixes, `/etc/hosts` sync, CA trust, and auto-start on boot.
-- **Built-in `localias doctor` & Troubleshooting Guide**: diagnoses `setcap`, ports 80/443 conflicts, `/etc/hosts` drift, root CA status, and upstream ports — with one-key auto-fixes and pre-filled Vite/Astro/Chrome/Firefox fixes.
-- **Auto-start on login/reboot**: `localias service install` configures `systemd` (Linux) or `launchd` (macOS).
-- **Automatic Vite / Astro config updater**: `localias vite [alias] [repo-path]` (or `[v]` in the TUI) detects `vite.config.*` / `astro.config.*`, previews the diff, and safely updates `server.allowedHosts`.
+- **Interactive All-in-One TUI & Guided Setup Wizard**: run bare `localias` (or `localias setup`) to walk through Linux `setcap`, port discovery, safe domain suffixes (with remembered default suffix), `/etc/hosts` sync, CA trust, and auto-start on boot.
+- **One-Command Project Onboarding (`localias link`) & Vite/Astro Shortcut (`localias config [path]`)**: auto-detects project slug, dev port, and `vite.config.*` / `astro.config.*`, reloads the proxy, and updates `server.allowedHosts` with a diff preview.
+- **Multi-Service Path Routing**: route multiple local services under one domain (`localias set anh.go 5173 --route /api/*=8080 --reload`) via Caddy `handle_path`.
+- **Built-in `localias doctor` & Daily Shortcuts**: diagnoses `setcap`, ports 80/443 conflicts, `/etc/hosts` drift, root CA & Firefox trust (`policies.json` auto-fix), and upstream ports — plus `localias open`, `localias test`, `localias logs -f`, and `localias service install`.
 - Use convenient names, without ports, in your URLs
 - Serve your development website behind TLS, minimizing differences between development and production.
   - No more CORS problems!

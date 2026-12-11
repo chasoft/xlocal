@@ -25,7 +25,7 @@ func TroubleshootingTopics(cfg *config.Config, env sys.EnvInfo) []Topic {
 	exampleSuffix := ".test"
 	if cfg != nil && len(cfg.Entries) > 0 {
 		exampleHost = domain.Host(cfg.Entries[0].Alias)
-		examplePort = cfg.Entries[0].Port
+		examplePort = cfg.Entries[0].PrimaryPort()
 		if idx := strings.LastIndex(exampleHost, "."); idx != -1 {
 			exampleSuffix = exampleHost[idx:]
 		}

@@ -26,7 +26,7 @@ func clearImpl(_ *cobra.Command, _ []string) error {
 			"%s %s -> %s\n",
 			color.New(color.FgRed).Sprint("[removed]"),
 			color.New(color.FgBlue).Sprint(d.Alias),
-			color.New(color.FgWhite).Sprint(d.Port),
+			color.New(color.FgWhite).Sprint(d.TargetSummary()),
 		)
 	}
 	return nil

@@ -60,6 +60,7 @@ const (
 	FixSyncHosts      FixAction = "sync_hosts"
 	FixInstallService FixAction = "install_service"
 	FixInstallWSLCert FixAction = "install_wsl_cert"
+	FixFirefoxTrust   FixAction = "firefox_trust"
 )
 
 // Check is a single diagnostic result.
@@ -133,6 +134,7 @@ func Run(cfg *config.Config, hctl hostctl.Controller) Report {
 		checkDaemon(daemonPID, svcInfo),
 		checkHostsSync(cfg, hctl),
 		checkRootCert(cfg, env),
+		checkFirefoxTrust(),
 		checkAutostart(svcInfo),
 		checkSuffixes(cfg, env),
 		checkUpstreams(cfg),
@@ -355,6 +357,32 @@ func checkRootCert(cfg *config.Config, env sys.EnvInfo) Check {
 	return c
 }
 
+func checkFirefoxTrust() Check {
+	c := Check{
+		ID:   "firefox",
+		Name: "Firefox root CA trust",
+	}
+	ff := sys.CheckFirefoxTrust()
+	if !ff.Installed {
+		c.Status = StatusPass
+		c.Summary = "Firefox not detected (skipped)"
+		return c
+	}
+	if ff.Trusted {
+		c.Status = StatusPass
+		c.Summary = "Firefox trusts system root CAs"
+		c.Detail = ff.Detail
+		return c
+	}
+	c.Status = StatusWarn
+	c.Summary = "Firefox does not trust system root CAs yet"
+	c.Detail = ff.Detail
+	c.Suggestion = "Press [f] in `localias doctor` to configure " + ff.PolicyPath + ", or set security.enterprise_roots.enabled = true in about:config"
+	c.Fix = FixFirefoxTrust
+	c.FixLabel = "Enable Firefox enterprise root CA trust via policies.json (sudo)"
+	return c
+}
+
 func checkAutostart(svcInfo service.Info) Check {
 	c := Check{
 		ID:   "autostart",
@@ -435,10 +463,12 @@ func checkUpstreams(cfg *config.Config) Check {
 	results := ProbeUpstreams(cfg.Entries, 200*time.Millisecond)
 	var up, down []string
 	for _, e := range cfg.Entries {
-		if results[e.Port] {
-			up = append(up, fmt.Sprintf("%s (:%d)", e.Alias, e.Port))
-		} else {
-			down = append(down, fmt.Sprintf("%s (:%d)", e.Alias, e.Port))
+		for _, port := range e.Ports() {
+			if results[port] {
+				up = append(up, fmt.Sprintf("%s (:%d)", e.Alias, port))
+			} else {
+				down = append(down, fmt.Sprintf("%s (:%d)", e.Alias, port))
+			}
 		}
 	}
 	if len(down) == 0 {
@@ -456,7 +486,9 @@ func checkUpstreams(cfg *config.Config) Check {
 func ProbeUpstreams(entries []config.Entry, timeout time.Duration) map[int]bool {
 	unique := make(map[int]struct{}, len(entries))
 	for _, e := range entries {
-		unique[e.Port] = struct{}{}
+		for _, p := range e.Ports() {
+			unique[p] = struct{}{}
+		}
 	}
 	results := make(map[int]bool, len(unique))
 	var mu sync.Mutex

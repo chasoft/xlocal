@@ -20,16 +20,25 @@ var Command = &cobra.Command{ //nolint:gochecknoglobals
 localias
 # Run the step-by-step setup wizard (setcap, first alias, start proxy, autostart)
 localias setup
-# Diagnose issues & view troubleshooting fixes
+# One-command project onboarding in current folder (alias + reload + Vite/Astro config)
+localias link
+# Automatically update Vite / Astro server.allowedHosts in the current folder (or [path])
+localias config
+localias config ~/projects/my-app
+# Diagnose issues, auto-fix setcap/Firefox/hosts, & view troubleshooting fixes
 localias doctor
+# Quick daily shortcuts
+localias open
+localias test
+localias logs -f
 # Enable auto-start on login/reboot (systemd on Linux, launchd on macOS)
 localias service install
-# Automatically update Vite / Astro server.allowedHosts in a repo
-localias vite anh.go ~/projects/my-app
 
 # Scriptable CLI commands:
-# Add an alias forwarding https://secure.test to http://127.0.0.1:9000
-localias set secure.test 9000
+# Add an alias and reload immediately
+localias set secure.test 9000 --reload
+# Multi-service path routing under one domain (/ -> 5173, /api/* -> 8080)
+localias set anh.go 5173 --route /api/*=8080 --reload
 # Update an existing alias to forward to a different port
 localias set secure.test 9001
 # Remove an alias

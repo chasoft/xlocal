@@ -8,6 +8,7 @@ import (
 
 	"github.com/charmbracelet/huh"
 
+	"github.com/peterldowns/localias/pkg/config"
 	"github.com/peterldowns/localias/pkg/domain"
 	"github.com/peterldowns/localias/pkg/sys"
 	"github.com/peterldowns/localias/pkg/vitecfg"
@@ -26,6 +27,175 @@ type ViteFlowResult struct {
 // RunViteConfigFlow guides the user to locate a Vite or Astro repo config, preview
 // the server.allowedHosts update, and apply it safely.
 func RunViteConfigFlow(alias string, port int, initialDir string) (ViteFlowResult, error) {
+	return runViteFlow(alias, port, initialDir, false)
+}
+
+// RunRepoConfigFlow is the folder-first shortcut (`localias config [path]`).
+// It detects Vite/Astro config in targetPath immediately (skipping the path prompt when found),
+// asks which existing or new alias to bind, previews the diff, and updates the config.
+func RunRepoConfigFlow(opts AppOptions, targetPath string, preselectedAlias string) (ViteFlowResult, error) {
+	result := ViteFlowResult{}
+	if targetPath == "" {
+		if cwd, err := os.Getwd(); err == nil {
+			targetPath = cwd
+		} else {
+			targetPath = "."
+		}
+	}
+
+	absPath, err := vitecfg.ExpandPath(targetPath)
+	if err != nil {
+		return result, err
+	}
+
+	fmt.Println()
+	fmt.Println(calloutStyle.Render(
+		titleStyle.Render("localias config · Project Setup") + "\n" +
+			mutedStyle.Render("Target: ") + accentStyle.Render(absPath),
+	))
+
+	detected, err := vitecfg.Detect(absPath)
+	if err != nil {
+		return result, err
+	}
+
+	skipPathPrompt := len(detected) > 0
+	if !skipPathPrompt {
+		fmt.Println(warnStyle.Render("  ! No vite.config.* or astro.config.* found directly in " + absPath))
+	}
+
+	alias := preselectedAlias
+	port := 0
+
+	cfg, _ := opts.LoadConfig()
+	if alias != "" {
+		if err := domain.ValidateAlias(alias); err != nil {
+			return result, err
+		}
+		port = lookupPortForAlias(cfg, alias)
+	} else {
+		pickedAlias, pickedPort, canceled, pErr := pickOrCreateAlias(opts, cfg)
+		if pErr != nil {
+			return result, pErr
+		}
+		if canceled {
+			result.Canceled = true
+			return result, nil
+		}
+		alias = pickedAlias
+		port = pickedPort
+	}
+
+	return runViteFlow(alias, port, absPath, skipPathPrompt)
+}
+
+func lookupPortForAlias(cfg *config.Config, alias string) int {
+	if cfg == nil {
+		return 0
+	}
+	targetHost := domain.Host(alias)
+	for _, e := range cfg.Entries {
+		if domain.Host(e.Alias) == targetHost {
+			return e.PrimaryPort()
+		}
+	}
+	return 0
+}
+
+func pickOrCreateAlias(opts AppOptions, cfg *config.Config) (string, int, bool, error) {
+	const (
+		newAliasIdx = -1
+		manualIdx   = -2
+	)
+
+	var options []huh.Option[int]
+	if cfg != nil {
+		for i, e := range cfg.Entries {
+			options = append(options, huh.NewOption(fmt.Sprintf("%-28s (%s)", domain.DisplayURL(e.Alias), e.TargetDisplay()), i))
+		}
+	}
+	options = append(options, huh.NewOption("+ Create a new localias alias for this project...", newAliasIdx))
+	options = append(options, huh.NewOption("Enter a domain name manually (don't modify localias.yaml)...", manualIdx))
+
+	selected := 0
+	if cfg == nil || len(cfg.Entries) == 0 {
+		selected = newAliasIdx
+	}
+
+	selForm := huh.NewForm(
+		huh.NewGroup(
+			huh.NewSelect[int]().
+				Title("Which local domain should be allowed in this project?").
+				Options(options...).
+				Value(&selected),
+		),
+	).WithTheme(formTheme())
+
+	if err := selForm.Run(); err != nil {
+		if errors.Is(err, huh.ErrUserAborted) {
+			return "", 0, true, nil
+		}
+		return "", 0, false, err
+	}
+
+	switch selected {
+	case newAliasIdx:
+		env := sys.DetectEnv()
+		formRes, err := PromptAlias(nil, env, true)
+		if err != nil {
+			return "", 0, false, err
+		}
+		if formRes.Canceled {
+			return "", 0, true, nil
+		}
+		if cfg == nil {
+			var lErr error
+			cfg, lErr = opts.LoadConfig()
+			if lErr != nil {
+				return "", 0, false, lErr
+			}
+		}
+		cfg.Set(formRes.Entry)
+		if err := cfg.Save(); err != nil {
+			return "", 0, false, fmt.Errorf("failed to save config: %w", err)
+		}
+		fmt.Println(okStyle.Render(fmt.Sprintf("  ✓ Saved %s → %s",
+			domain.DisplayURL(formRes.Entry.Alias), formRes.Entry.TargetDisplay())))
+		if formRes.ApplyNow {
+			if err := runInteractive(sys.SelfCommand(cfg.Path, "start")); err != nil {
+				fmt.Println(warnStyle.Render("  ! Proxy reload failed: " + err.Error()))
+			} else {
+				fmt.Println(okStyle.Render("  ✓ Synced /etc/hosts and reloaded proxy!"))
+			}
+		}
+		return formRes.Entry.Alias, formRes.Entry.PrimaryPort(), false, nil
+
+	case manualIdx:
+		var custom string
+		form := huh.NewForm(
+			huh.NewGroup(
+				huh.NewInput().
+					Title("Local alias domain").
+					Placeholder("anh.go").
+					Value(&custom).
+					Validate(domain.ValidateAlias),
+			),
+		).WithTheme(formTheme())
+		if err := form.Run(); err != nil {
+			if errors.Is(err, huh.ErrUserAborted) {
+				return "", 0, true, nil
+			}
+			return "", 0, false, err
+		}
+		return custom, 0, false, nil
+
+	default:
+		entry := cfg.Entries[selected]
+		return entry.Alias, entry.PrimaryPort(), false, nil
+	}
+}
+
+func runViteFlow(alias string, port int, initialDir string, skipPathPrompt bool) (ViteFlowResult, error) {
 	host := domain.Host(alias)
 	result := ViteFlowResult{}
 
@@ -37,43 +207,55 @@ func RunViteConfigFlow(alias string, port int, initialDir string) (ViteFlowResul
 		}
 	}
 
-	fmt.Println()
-	fmt.Println(calloutStyle.Render(
-		titleStyle.Render("Vite / Astro Config Helper") + "\n" +
-			mutedStyle.Render("Automatically add ") + accentStyle.Render(host) + mutedStyle.Render(" to server.allowedHosts."),
-	))
+	if !skipPathPrompt {
+		fmt.Println()
+		fmt.Println(calloutStyle.Render(
+			titleStyle.Render("Vite / Astro Config Helper") + "\n" +
+				mutedStyle.Render("Automatically add ") + accentStyle.Render(host) + mutedStyle.Render(" to server.allowedHosts."),
+		))
+	}
 
-	// Step 1: Ask for target repo path (validating that a Vite/Astro config exists there)
+	// Step 1: Ask for target repo path (unless caller already confirmed a valid folder)
 	repoPath := initialDir
 	var detected []vitecfg.ConfigFile
 
-	pathForm := huh.NewForm(
-		huh.NewGroup(
-			huh.NewInput().
-				Title("Target repository directory (or config file path)").
-				Description("Supports ~ and relative paths. Auto-detects vite.config.* and astro.config.*.").
-				Placeholder("~/projects/my-app").
-				Value(&repoPath).
-				Validate(func(input string) error {
-					files, err := vitecfg.Detect(input)
-					if err != nil {
-						return err
-					}
-					if len(files) == 0 {
-						return errors.New("no vite.config.* or astro.config.* found in that path")
-					}
-					detected = files
-					return nil
-				}),
-		),
-	).WithTheme(formTheme())
-
-	if err := pathForm.Run(); err != nil {
-		if errors.Is(err, huh.ErrUserAborted) {
-			result.Canceled = true
-			return result, nil
+	if skipPathPrompt {
+		var err error
+		detected, err = vitecfg.Detect(repoPath)
+		if err != nil {
+			return result, err
 		}
-		return result, err
+	}
+
+	if len(detected) == 0 {
+		pathForm := huh.NewForm(
+			huh.NewGroup(
+				huh.NewInput().
+					Title("Target repository directory (or config file path)").
+					Description("Supports ~ and relative paths. Auto-detects vite.config.* and astro.config.*.").
+					Placeholder("~/projects/my-app").
+					Value(&repoPath).
+					Validate(func(input string) error {
+						files, err := vitecfg.Detect(input)
+						if err != nil {
+							return err
+						}
+						if len(files) == 0 {
+							return errors.New("no vite.config.* or astro.config.* found in that path")
+						}
+						detected = files
+						return nil
+					}),
+			),
+		).WithTheme(formTheme())
+
+		if err := pathForm.Run(); err != nil {
+			if errors.Is(err, huh.ErrUserAborted) {
+				result.Canceled = true
+				return result, nil
+			}
+			return result, err
+		}
 	}
 
 	if len(detected) == 0 {

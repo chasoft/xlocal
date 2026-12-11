@@ -84,7 +84,7 @@ func viteImpl(_ *cobra.Command, args []string) error {
 			targetHost := domain.Host(alias)
 			for _, e := range cfg.Entries {
 				if domain.Host(e.Alias) == targetHost {
-					port = e.Port
+					port = e.PrimaryPort()
 					break
 				}
 			}
@@ -162,7 +162,7 @@ func pickAliasForVite(loaded *config.Config) (string, int, bool, error) {
 	selected := 0
 	opts := make([]huh.Option[int], 0, len(loaded.Entries)+1)
 	for i, e := range loaded.Entries {
-		opts = append(opts, huh.NewOption(fmt.Sprintf("%-28s (port %d)", domain.DisplayURL(e.Alias), e.Port), i))
+		opts = append(opts, huh.NewOption(fmt.Sprintf("%-28s (%s)", domain.DisplayURL(e.Alias), e.TargetDisplay()), i))
 	}
 	opts = append(opts, huh.NewOption("Enter a different domain manually...", customIdx))
 
@@ -203,7 +203,7 @@ func pickAliasForVite(loaded *config.Config) (string, int, bool, error) {
 	}
 
 	entry := loaded.Entries[selected]
-	return entry.Alias, entry.Port, false, nil
+	return entry.Alias, entry.PrimaryPort(), false, nil
 }
 
 func init() {

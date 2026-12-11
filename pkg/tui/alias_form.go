@@ -10,6 +10,7 @@ import (
 
 	"github.com/peterldowns/localias/pkg/config"
 	"github.com/peterldowns/localias/pkg/domain"
+	"github.com/peterldowns/localias/pkg/prefs"
 	"github.com/peterldowns/localias/pkg/sys"
 )
 
@@ -59,6 +60,37 @@ func PromptAlias(existing *config.Entry, env sys.EnvInfo, askApply bool) (AliasF
 		Port:  port,
 	}
 
+	// Preserve existing extra routes if editing a multi-route alias, and optionally add path routes.
+	var existingExtra []config.PathRoute
+	if existing != nil && existing.IsMultiRoute() {
+		for _, r := range existing.Routes {
+			if config.NormalizeRoutePath(r.Path) != "/" {
+				existingExtra = append(existingExtra, r)
+			}
+		}
+	}
+	extraRoutes, err := promptExtraRoutes(port, existingExtra)
+	if err != nil {
+		if errors.Is(err, huh.ErrUserAborted) {
+			result.Canceled = true
+			return result, nil
+		}
+		return result, err
+	}
+	if len(extraRoutes) > 0 {
+		routes := append([]config.PathRoute{{Path: "/", Port: port}}, extraRoutes...)
+		result.Entry = config.Entry{
+			Alias:  aliasStr,
+			Routes: routes,
+		}
+	}
+
+	// Remember chosen suffix for future runs.
+	host := domain.Host(aliasStr)
+	if idx := strings.LastIndex(host, "."); idx != -1 {
+		_ = prefs.SaveDefaultSuffix(host[idx:])
+	}
+
 	// Step 3: Optionally ask whether to sync /etc/hosts & reload proxy immediately
 	if askApply {
 		apply := true
@@ -91,7 +123,7 @@ func promptPort(existing *config.Entry) (int, error) {
 	selectedPort := manualPortSentinel
 	portStr := ""
 	if existing != nil {
-		portStr = strconv.Itoa(existing.Port)
+		portStr = strconv.Itoa(existing.PrimaryPort())
 	}
 
 	if existing == nil && len(devPorts) > 0 {
@@ -150,7 +182,7 @@ func promptAliasName(existing *config.Entry, env sys.EnvInfo) (string, error) {
 
 	defaultSecure := true
 	initialInput := ""
-	chosenSuffix := ".test"
+	chosenSuffix := prefs.EffectiveDefaultSuffix(nil)
 
 	if existing != nil {
 		scheme, host, err := domain.Parse(existing.Alias)
@@ -165,9 +197,18 @@ func promptAliasName(existing *config.Entry, env sys.EnvInfo) (string, error) {
 
 	if existing == nil {
 		recs := domain.RecommendedSuffixes()
-		opts := make([]huh.Option[string], 0, len(recs)+1)
+		opts := make([]huh.Option[string], 0, len(recs)+2)
+		hasSaved := false
 		for _, r := range recs {
+			if r.Suffix == chosenSuffix {
+				hasSaved = true
+			}
 			opts = append(opts, huh.NewOption(fmt.Sprintf("%-22s  %s", r.Label, r.Description), r.Suffix))
+		}
+		if !hasSaved && chosenSuffix != "" {
+			opts = append([]huh.Option[string]{
+				huh.NewOption(fmt.Sprintf("%-22s  Saved default suffix", chosenSuffix), chosenSuffix),
+			}, opts...)
 		}
 		opts = append(opts, huh.NewOption("Custom full domain     Enter any hostname yourself", customSuffix))
 
@@ -283,4 +324,90 @@ func validatePortString(s string) error {
 		return errors.New("enter a valid port number between 1 and 65535")
 	}
 	return nil
+}
+
+func promptExtraRoutes(primaryPort int, existing []config.PathRoute) ([]config.PathRoute, error) {
+	routes := append([]config.PathRoute(nil), existing...)
+	wantMore := false
+	title := fmt.Sprintf("Add path-based route(s) alongside / → :%d? (e.g. /api/* → 8080)", primaryPort)
+	if len(routes) > 0 {
+		title = fmt.Sprintf("Keep %d existing path route(s) — add another path route?", len(routes))
+	}
+
+	confirm := huh.NewForm(
+		huh.NewGroup(
+			huh.NewConfirm().
+				Title(title).
+				Description("Optional: split one domain across multiple local services via Caddy handle_path.").
+				Affirmative("Yes, add path route").
+				Negative("No, continue").
+				Value(&wantMore),
+		),
+	).WithTheme(formTheme())
+
+	if err := confirm.Run(); err != nil {
+		return nil, err
+	}
+
+	for wantMore {
+		routePath := "/api/*"
+		routePortStr := ""
+		routeForm := huh.NewForm(
+			huh.NewGroup(
+				huh.NewInput().
+					Title("URL path prefix").
+					Description("Example: /api/* or /graphql/*").
+					Placeholder("/api/*").
+					Value(&routePath).
+					Validate(func(s string) error {
+						if strings.TrimSpace(s) == "" || strings.TrimSpace(s) == "/" {
+							return errors.New("enter a non-root path prefix like /api/*")
+						}
+						return nil
+					}),
+				huh.NewInput().
+					Title("Target port for this path").
+					Placeholder("8080").
+					Value(&routePortStr).
+					Validate(validatePortString),
+			),
+		).WithTheme(formTheme())
+
+		if err := routeForm.Run(); err != nil {
+			return nil, err
+		}
+
+		rp, err := strconv.Atoi(strings.TrimSpace(routePortStr))
+		if err != nil {
+			return nil, err
+		}
+		normPath := config.NormalizeRoutePath(routePath)
+		replaced := false
+		for i, r := range routes {
+			if config.NormalizeRoutePath(r.Path) == normPath {
+				routes[i] = config.PathRoute{Path: normPath, Port: rp}
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			routes = append(routes, config.PathRoute{Path: normPath, Port: rp})
+		}
+
+		wantMore = false
+		moreForm := huh.NewForm(
+			huh.NewGroup(
+				huh.NewConfirm().
+					Title("Add another path route?").
+					Affirmative("Yes").
+					Negative("No, continue").
+					Value(&wantMore),
+			),
+		).WithTheme(formTheme())
+		if err := moreForm.Run(); err != nil {
+			return nil, err
+		}
+	}
+
+	return routes, nil
 }

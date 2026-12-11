@@ -60,3 +60,19 @@ nginx     512  root    6u  IPv4 0x1111111111111111      0t0  TCP *:80 (LISTEN)
 	assert.Equal(t, "node", listeners[1].Process)
 	assert.Equal(t, 39020, listeners[1].PID)
 }
+
+func TestMergeFirefoxPolicy(t *testing.T) {
+	t.Parallel()
+
+	// Fresh file
+	out, err := MergeFirefoxPolicy(nil)
+	assert.NoError(t, err)
+	assert.True(t, policyHasImportEnterpriseRoots(out))
+
+	// Preserves existing unrelated policy keys
+	existing := []byte(`{"policies":{"DisableTelemetry":true,"Certificates":{"Install":["extra.crt"]}}}`)
+	out2, err := MergeFirefoxPolicy(existing)
+	assert.NoError(t, err)
+	assert.True(t, policyHasImportEnterpriseRoots(out2))
+	assert.True(t, len(out2) > len(out))
+}

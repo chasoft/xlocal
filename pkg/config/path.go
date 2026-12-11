@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -63,11 +64,37 @@ func Open(path string) (*Config, error) {
 		return nil, err
 	}
 	c := Config{Path: path}
-	for _, entry := range entries {
-		c.Set(Entry{
-			Alias: entry.Key.(string),
-			Port:  entry.Value.(int),
-		})
+	for _, item := range entries {
+		alias, ok := item.Key.(string)
+		if !ok {
+			return nil, fmt.Errorf("invalid alias key %v", item.Key)
+		}
+		switch val := item.Value.(type) {
+		case int:
+			c.Set(Entry{
+				Alias: alias,
+				Port:  val,
+			})
+		case yaml.MapSlice:
+			routes := make([]PathRoute, 0, len(val))
+			for _, sub := range val {
+				routePath, pOK := sub.Key.(string)
+				routePort, portOK := sub.Value.(int)
+				if !pOK || !portOK {
+					return nil, fmt.Errorf("invalid route entry under %s: %v -> %v", alias, sub.Key, sub.Value)
+				}
+				routes = append(routes, PathRoute{
+					Path: routePath,
+					Port: routePort,
+				})
+			}
+			c.Set(Entry{
+				Alias:  alias,
+				Routes: routes,
+			})
+		default:
+			return nil, fmt.Errorf("invalid port or route map for %s: %T", alias, item.Value)
+		}
 	}
 	return &c, nil
 }

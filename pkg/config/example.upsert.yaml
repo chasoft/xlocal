@@ -9,4 +9,10 @@
 #   https://explicit_secure.test: 9000 # serves over https and http
 #   http://explicit_insecure.test: 9001 # serves over http only
 #
+# multi-service path routing:
+#
+#   myapp.test:
+#     /: 5173
+#     /api/*: 8080
+#
 dev.test: 9000

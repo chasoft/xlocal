@@ -96,7 +96,7 @@ func RunSetupWizard(opts AppOptions) (bool, error) {
 	if len(cfg.Entries) > 0 {
 		fmt.Println(okStyle.Render(fmt.Sprintf("  ✓ Found %d existing alias(es):", len(cfg.Entries))))
 		for _, e := range cfg.Entries {
-			fmt.Printf("      %s  →  localhost:%d\n", accentStyle.Render(domain.DisplayURL(e.Alias)), e.Port)
+			fmt.Printf("      %s  →  %s\n", accentStyle.Render(domain.DisplayURL(e.Alias)), e.TargetDisplay())
 		}
 		askAdd := huh.NewForm(
 			huh.NewGroup(
@@ -131,10 +131,10 @@ func RunSetupWizard(opts AppOptions) (bool, error) {
 		if updated {
 			verb = "Updated"
 		}
-		fmt.Println(okStyle.Render(fmt.Sprintf("  ✓ %s %s → localhost:%d", verb, domain.DisplayURL(res.Entry.Alias), res.Entry.Port)))
+		fmt.Println(okStyle.Render(fmt.Sprintf("  ✓ %s %s → %s", verb, domain.DisplayURL(res.Entry.Alias), res.Entry.TargetDisplay())))
 
 		// Offer to automatically update Vite / Astro allowedHosts for the newly added alias
-		if viteMsg, viteErr := maybeOfferViteConfig(res.Entry.Alias, res.Entry.Port); viteMsg != "" {
+		if viteMsg, viteErr := maybeOfferViteConfig(res.Entry.Alias, res.Entry.PrimaryPort()); viteMsg != "" {
 			if viteErr {
 				fmt.Println(warnStyle.Render("  ! " + viteMsg))
 			}
@@ -216,9 +216,9 @@ func RunSetupWizard(opts AppOptions) (bool, error) {
 				case probe.Reachable:
 					fmt.Println(okStyle.Render(fmt.Sprintf("  ✓ Verified %s (DNS: %s, HTTP %d, %dms)",
 						probe.URL, strings.Join(probe.ResolvedIPs, ","), probe.HTTPStatus, probe.Latency.Milliseconds())))
-				case probe.DNSResolved && !sys.IsPortOpen(first.Port, 200*time.Millisecond):
+				case probe.DNSResolved && !sys.IsPortOpen(first.PrimaryPort(), 200*time.Millisecond):
 					fmt.Println(okStyle.Render(fmt.Sprintf("  ✓ DNS resolved %s → %s (proxy is ready; start your dev server on port %d).",
-						probe.Host, strings.Join(probe.ResolvedIPs, ","), first.Port)))
+						probe.Host, strings.Join(probe.ResolvedIPs, ","), first.PrimaryPort())))
 				case probe.DNSResolved:
 					fmt.Println(warnStyle.Render(fmt.Sprintf("  ! DNS resolved %s, but probe got: %s", probe.Host, probe.Error)))
 				default:

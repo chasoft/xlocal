@@ -9,6 +9,10 @@ import (
 	"github.com/peterldowns/localias/cmd/localias/shared"
 )
 
+var removeFlags struct { //nolint:gochecknoglobals
+	Reload *bool
+}
+
 var removeCmd = &cobra.Command{ //nolint:gochecknoglobals
 	Use:     "rm alias [...more aliases]",
 	Aliases: []string{"remove", "delete"},
@@ -17,7 +21,7 @@ var removeCmd = &cobra.Command{ //nolint:gochecknoglobals
 	RunE:    removeImpl,
 }
 
-func removeImpl(_ *cobra.Command, aliases []string) error {
+func removeImpl(cmd *cobra.Command, aliases []string) error {
 	cfg := shared.Config()
 	removed := cfg.Remove(aliases...)
 	if err := cfg.Save(); err != nil {
@@ -28,12 +32,16 @@ func removeImpl(_ *cobra.Command, aliases []string) error {
 			"%s %s -> %s\n",
 			color.New(color.FgRed).Sprint("[removed]"),
 			color.New(color.FgBlue).Sprint(d.Alias),
-			color.New(color.FgWhite).Sprint(d.Port),
+			color.New(color.FgWhite).Sprint(d.TargetSummary()),
 		)
+	}
+	if *removeFlags.Reload {
+		return startImpl(cmd, nil)
 	}
 	return nil
 }
 
 func init() {
+	removeFlags.Reload = removeCmd.Flags().BoolP("reload", "r", false, "sync /etc/hosts and reload the proxy immediately")
 	Command.AddCommand(removeCmd)
 }

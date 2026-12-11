@@ -77,6 +77,6 @@ func PrintUpdate(entry config.Entry, updated bool) {
 		"%s %s -> %s\n",
 		color.New(color.FgGreen).Sprint(action),
 		color.New(color.FgBlue).Sprint(entry.Alias),
-		color.New(color.FgWhite).Sprintf("%d", entry.Port),
+		color.New(color.FgWhite).Sprint(entry.TargetSummary()),
 	)
 }

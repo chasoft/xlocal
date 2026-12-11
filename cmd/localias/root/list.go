@@ -22,7 +22,7 @@ func listImpl(_ *cobra.Command, _ []string) error {
 		fmt.Printf(
 			"%s -> %s\n",
 			color.New(color.FgBlue).Sprint(entry.Alias),
-			color.New(color.FgWhite).Sprintf("%d", entry.Port),
+			color.New(color.FgWhite).Sprint(entry.TargetSummary()),
 		)
 	}
 	return nil

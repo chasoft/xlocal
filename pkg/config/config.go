@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/adrg/xdg"
@@ -17,14 +19,134 @@ type Config struct {
 	Entries []Entry
 }
 
-type Entry struct {
-	Alias string
-	Port  int
+// PathRoute maps a URL path prefix (e.g. "/api/*" or "/") to a local port.
+type PathRoute struct {
+	Path string
+	Port int
 }
 
-// Set will add or update the existing list of entries.  If there is
-// already a entry with the same upstream/alias, its downstream/port will be
-// updated. If there is not already a entry with the same upstream/alias,
+type Entry struct {
+	Alias  string
+	Port   int
+	Routes []PathRoute
+}
+
+// IsMultiRoute returns true if this alias uses path-based routing to multiple services.
+func (entry Entry) IsMultiRoute() bool {
+	return len(entry.Routes) > 0
+}
+
+// PrimaryPort returns the main port for this alias (either Port, the "/" route, or the first route).
+func (entry Entry) PrimaryPort() int {
+	if !entry.IsMultiRoute() {
+		return entry.Port
+	}
+	for _, r := range entry.Routes {
+		if r.Path == "/" || r.Path == "/*" {
+			return r.Port
+		}
+	}
+	return entry.Routes[0].Port
+}
+
+// Ports returns all unique ports referenced by this alias.
+func (entry Entry) Ports() []int {
+	if !entry.IsMultiRoute() {
+		if entry.Port == 0 {
+			return nil
+		}
+		return []int{entry.Port}
+	}
+	seen := make(map[int]bool, len(entry.Routes))
+	ports := make([]int, 0, len(entry.Routes))
+	for _, r := range entry.Routes {
+		if r.Port > 0 && !seen[r.Port] {
+			seen[r.Port] = true
+			ports = append(ports, r.Port)
+		}
+	}
+	return ports
+}
+
+// TargetSummary returns a compact string describing target port(s) (e.g. "3512" or "/ -> 5173, /api/* -> 8080").
+func (entry Entry) TargetSummary() string {
+	if !entry.IsMultiRoute() {
+		return strconv.Itoa(entry.Port)
+	}
+	parts := make([]string, 0, len(entry.Routes))
+	for _, r := range entry.Routes {
+		parts = append(parts, fmt.Sprintf("%s -> %d", r.Path, r.Port))
+	}
+	return strings.Join(parts, ", ")
+}
+
+// TargetDisplay returns a display string for the TUI (e.g. "localhost:3512" or "/ -> :5173, /api/* -> :8080").
+func (entry Entry) TargetDisplay() string {
+	if !entry.IsMultiRoute() {
+		return fmt.Sprintf("localhost:%d", entry.Port)
+	}
+	parts := make([]string, 0, len(entry.Routes))
+	for _, r := range entry.Routes {
+		parts = append(parts, fmt.Sprintf("%s -> :%d", r.Path, r.Port))
+	}
+	return strings.Join(parts, ", ")
+}
+
+// NormalizeRoutePath canonicalizes a path prefix for Caddy handle_path routing.
+func NormalizeRoutePath(raw string) string {
+	p := strings.TrimSpace(raw)
+	if p == "" || p == "/" || p == "/*" {
+		return "/"
+	}
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	if !strings.HasSuffix(p, "*") {
+		p = strings.TrimRight(p, "/") + "/*"
+	}
+	return p
+}
+
+// SetRoute adds or updates a single path route on an existing or new alias.
+func (c *Config) SetRoute(alias string, routePath string, port int) bool {
+	normPath := NormalizeRoutePath(routePath)
+	for i, existing := range c.Entries {
+		if existing.Alias != alias {
+			continue
+		}
+		// Promote existing single-port entry to multi-route with "/" preserving its previous port.
+		routes := existing.Routes
+		if len(routes) == 0 && existing.Port > 0 {
+			routes = []PathRoute{{Path: "/", Port: existing.Port}}
+		}
+		replaced := false
+		for j, r := range routes {
+			if NormalizeRoutePath(r.Path) == normPath {
+				routes[j] = PathRoute{Path: normPath, Port: port}
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			routes = append(routes, PathRoute{Path: normPath, Port: port})
+		}
+		c.Entries[i] = Entry{
+			Alias:  alias,
+			Routes: routes,
+		}
+		return true
+	}
+
+	c.Entries = append(c.Entries, Entry{
+		Alias:  alias,
+		Routes: []PathRoute{{Path: normPath, Port: port}},
+	})
+	return false
+}
+
+// Set will add or update the existing list of entries. If there is
+// already an entry with the same upstream/alias, its downstream/port will be
+// updated. If there is not already an entry with the same upstream/alias,
 // the new entry will be added to the list.
 //
 // Returns `true` if an existing entry was updated, `false` if the entry
@@ -87,10 +209,24 @@ func (c *Config) Clear() []Entry {
 func (c *Config) Save() error {
 	entries := yaml.MapSlice{}
 	for _, d := range c.Entries {
-		entries = append(entries, yaml.MapItem{
-			Key:   d.Alias,
-			Value: d.Port,
-		})
+		if d.IsMultiRoute() {
+			routeMap := yaml.MapSlice{}
+			for _, r := range d.Routes {
+				routeMap = append(routeMap, yaml.MapItem{
+					Key:   r.Path,
+					Value: r.Port,
+				})
+			}
+			entries = append(entries, yaml.MapItem{
+				Key:   d.Alias,
+				Value: routeMap,
+			})
+		} else {
+			entries = append(entries, yaml.MapItem{
+				Key:   d.Alias,
+				Value: d.Port,
+			})
+		}
 	}
 	bytes := []byte(strings.TrimSpace(`
 # localias config file syntax
@@ -103,6 +239,12 @@ func (c *Config) Save() error {
 #   implicitly_secure.test: 9002 # serves over https and http
 #   https://explicit_secure.test: 9000 # serves over https and http
 #   http://explicit_insecure.test: 9001 # serves over http only
+#
+# multi-service path routing:
+#
+#   myapp.test:
+#     /: 5173
+#     /api/*: 8080
 #
 	`) + "\n")
 	if len(entries) != 0 {
@@ -129,10 +271,6 @@ func (Config) CaddyStatePath() string {
 
 func (c Config) Caddyfile() string {
 	path := c.CaddyStatePath()
-	allowedMap := ""
-	for _, entry := range c.Entries {
-		allowedMap += fmt.Sprintf("		%s 1\n", entry.Host())
-	}
 	global := fmt.Sprintf(strings.TrimSpace(`
 {
 	admin off
@@ -175,6 +313,9 @@ func (c Config) CaddyJSON() ([]byte, []caddyconfig.Warning, error) {
 }
 
 func (entry Entry) String() string {
+	if entry.IsMultiRoute() {
+		return fmt.Sprintf("%s: %s", entry.Alias, entry.TargetSummary())
+	}
 	return fmt.Sprintf("%s: %d", entry.Alias, entry.Port)
 }
 
@@ -200,10 +341,39 @@ func (entry Entry) Caddyfile() string {
 	}
 `)
 	}
-	return fmt.Sprintf(strings.TrimSpace(`
+
+	if !entry.IsMultiRoute() {
+		return fmt.Sprintf(strings.TrimSpace(`
 %s {
 	reverse_proxy localhost:%d
 	%s
 }
 	`), entry.Alias, entry.Port, tls)
+	}
+
+	var specific []PathRoute
+	var defaultRoute *PathRoute
+	for _, r := range entry.Routes {
+		norm := NormalizeRoutePath(r.Path)
+		if norm == "/" {
+			cp := PathRoute{Path: "/", Port: r.Port}
+			defaultRoute = &cp
+		} else {
+			specific = append(specific, PathRoute{Path: norm, Port: r.Port})
+		}
+	}
+	// Longer prefixes first so /api/v2/* takes precedence over /api/*
+	sort.SliceStable(specific, func(i, j int) bool {
+		return len(specific[i].Path) > len(specific[j].Path)
+	})
+
+	var handlers strings.Builder
+	for _, r := range specific {
+		fmt.Fprintf(&handlers, "\thandle_path %s {\n\t\treverse_proxy localhost:%d\n\t}\n", r.Path, r.Port)
+	}
+	if defaultRoute != nil {
+		fmt.Fprintf(&handlers, "\thandle {\n\t\treverse_proxy localhost:%d\n\t}\n", defaultRoute.Port)
+	}
+
+	return fmt.Sprintf("%s {\n%s\t%s\n}", entry.Alias, handlers.String(), tls)
 }
