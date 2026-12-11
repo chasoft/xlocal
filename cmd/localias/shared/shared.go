@@ -21,14 +21,22 @@ var Flags struct { //nolint:gochecknoglobals
 	Configfile *string
 }
 
-func Config() *config.Config {
+func LoadConfig() (*config.Config, error) {
 	path, err := config.Path(Flags.Configfile)
 	if err != nil {
-		panic(fmt.Errorf("failed to find config: %w", err))
+		return nil, fmt.Errorf("failed to find config: %w", err)
 	}
 	cfg, err := config.Open(path)
 	if err != nil {
-		panic(fmt.Errorf("failed to load config: %w", err))
+		return nil, fmt.Errorf("failed to load config: %w", err)
+	}
+	return cfg, nil
+}
+
+func Config() *config.Config {
+	cfg, err := LoadConfig()
+	if err != nil {
+		panic(err)
 	}
 	return cfg
 }

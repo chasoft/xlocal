@@ -10,6 +10,9 @@ Use Localias to redirect `https://server.test` &rarr; `http://localhost:3000` in
 <img width="464" alt="iTerm showing the most basic usage of Localias" src="https://github.com/peterldowns/localias/assets/824173/5b0121df-237e-47e7-92b8-d09017fcf95f.png">
 
 ### Major Features
+- **Interactive All-in-One TUI & Guided Setup Wizard**: run bare `localias` (or `localias setup`) to walk through Linux `setcap`, port discovery, safe domain suffixes, `/etc/hosts` sync, CA trust, and auto-start on boot.
+- **Built-in `localias doctor` & Troubleshooting Guide**: diagnoses `setcap`, ports 80/443 conflicts, `/etc/hosts` drift, root CA status, and upstream ports — with one-key auto-fixes and pre-filled Vite/Astro/Chrome/Firefox fixes.
+- **Auto-start on login/reboot**: `localias service install` configures `systemd` (Linux) or `launchd` (macOS).
 - Use convenient names, without ports, in your URLs
 - Serve your development website behind TLS, minimizing differences between development and production.
   - No more CORS problems!

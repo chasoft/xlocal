@@ -7,13 +7,25 @@ import (
 
 	"github.com/peterldowns/localias/cmd/localias/debug"
 	"github.com/peterldowns/localias/cmd/localias/shared"
+	"github.com/peterldowns/localias/pkg/sys"
+	"github.com/peterldowns/localias/pkg/tui"
 )
 
 var Command = &cobra.Command{ //nolint:gochecknoglobals
 	Version: shared.VersionString(),
 	Use:     "localias",
-	Short:   "securely manage local aliases for development servers",
+	Short:   "all-in-one tool to securely manage local HTTPS aliases for development servers",
 	Example: shared.Example(`
+# Launch the interactive TUI (or guided first-time setup wizard)
+localias
+# Run the step-by-step setup wizard (setcap, first alias, start proxy, autostart)
+localias setup
+# Diagnose issues & view troubleshooting fixes
+localias doctor
+# Enable auto-start on login/reboot (systemd on Linux, launchd on macOS)
+localias service install
+
+# Scriptable CLI commands:
 # Add an alias forwarding https://secure.test to http://127.0.0.1:9000
 localias set secure.test 9000
 # Update an existing alias to forward to a different port
@@ -42,8 +54,23 @@ localias run
 		if len(args) != 0 {
 			return fmt.Errorf(`invalid command: "%s"`, args[0])
 		}
-		return cmd.Help()
+		if !sys.IsTTY() {
+			return cmd.Help()
+		}
+		return tui.RunAuto(tuiOptions())
 	},
+}
+
+func tuiOptions() tui.AppOptions {
+	cfgFile := ""
+	if shared.Flags.Configfile != nil {
+		cfgFile = *shared.Flags.Configfile
+	}
+	return tui.AppOptions{
+		ConfigFile:     cfgFile,
+		LoadConfig:     shared.LoadConfig,
+		HostController: shared.Controller,
+	}
 }
 
 func init() {

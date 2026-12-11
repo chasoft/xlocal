@@ -1,0 +1,286 @@
+package tui
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/charmbracelet/huh"
+
+	"github.com/peterldowns/localias/pkg/config"
+	"github.com/peterldowns/localias/pkg/domain"
+	"github.com/peterldowns/localias/pkg/sys"
+)
+
+const manualPortSentinel = -1
+
+// AliasFormResult captures the user's guided alias configuration.
+type AliasFormResult struct {
+	Entry      config.Entry
+	ApplyNow   bool
+	Canceled   bool
+	OldAlias   string
+	WasEditing bool
+}
+
+// PromptAlias guides the user through adding or editing a local alias with port discovery
+// and domain suffix guardrails.
+func PromptAlias(existing *config.Entry, env sys.EnvInfo, askApply bool) (AliasFormResult, error) {
+	result := AliasFormResult{
+		WasEditing: existing != nil,
+	}
+	if existing != nil {
+		result.OldAlias = existing.Alias
+	}
+
+	// Step 1: Pick or enter target port
+	port, err := promptPort(existing)
+	if err != nil {
+		if errors.Is(err, huh.ErrUserAborted) {
+			result.Canceled = true
+			return result, nil
+		}
+		return result, err
+	}
+
+	// Step 2: Pick suffix + hostname (or edit directly)
+	aliasStr, err := promptAliasName(existing, env)
+	if err != nil {
+		if errors.Is(err, huh.ErrUserAborted) {
+			result.Canceled = true
+			return result, nil
+		}
+		return result, err
+	}
+
+	result.Entry = config.Entry{
+		Alias: aliasStr,
+		Port:  port,
+	}
+
+	// Step 3: Optionally ask whether to sync /etc/hosts & reload proxy immediately
+	if askApply {
+		apply := true
+		confirmForm := huh.NewForm(
+			huh.NewGroup(
+				huh.NewConfirm().
+					Title("Apply to /etc/hosts and reload the proxy now?").
+					Description("Recommended — without reloading, browsers return DNS_PROBE_FINISHED_NXDOMAIN.").
+					Affirmative("Yes, apply now").
+					Negative("Save config only").
+					Value(&apply),
+			),
+		).WithTheme(formTheme())
+
+		if err := confirmForm.Run(); err != nil {
+			if errors.Is(err, huh.ErrUserAborted) {
+				result.Canceled = true
+				return result, nil
+			}
+			return result, err
+		}
+		result.ApplyNow = apply
+	}
+
+	return result, nil
+}
+
+func promptPort(existing *config.Entry) (int, error) {
+	devPorts := sys.DevPorts()
+	selectedPort := manualPortSentinel
+	portStr := ""
+	if existing != nil {
+		portStr = strconv.Itoa(existing.Port)
+	}
+
+	if existing == nil && len(devPorts) > 0 {
+		options := make([]huh.Option[int], 0, len(devPorts)+1)
+		for _, p := range devPorts {
+			label := fmt.Sprintf("Port %d", p.Port)
+			if p.Process != "" {
+				label = fmt.Sprintf("Port %-5d  (%s, pid %d)", p.Port, p.Process, p.PID)
+			}
+			options = append(options, huh.NewOption(label, p.Port))
+		}
+		options = append(options, huh.NewOption("Enter a port number manually...", manualPortSentinel))
+
+		selForm := huh.NewForm(
+			huh.NewGroup(
+				huh.NewSelect[int]().
+					Title("Which local dev server port should this alias point to?").
+					Description("Detected running local servers below, or choose manual entry.").
+					Options(options...).
+					Value(&selectedPort),
+			),
+		).WithTheme(formTheme())
+
+		if err := selForm.Run(); err != nil {
+			return 0, err
+		}
+		if selectedPort != manualPortSentinel {
+			return selectedPort, nil
+		}
+	}
+
+	inputForm := huh.NewForm(
+		huh.NewGroup(
+			huh.NewInput().
+				Title("Local target port").
+				Description("The localhost port your dev server listens on (e.g. 5173, 3000, 3512).").
+				Placeholder("5173").
+				Value(&portStr).
+				Validate(validatePortString),
+		),
+	).WithTheme(formTheme())
+
+	if err := inputForm.Run(); err != nil {
+		return 0, err
+	}
+
+	p, err := strconv.Atoi(strings.TrimSpace(portStr))
+	if err != nil {
+		return 0, err
+	}
+	return p, nil
+}
+
+func promptAliasName(existing *config.Entry, env sys.EnvInfo) (string, error) {
+	const customSuffix = "__custom__"
+
+	defaultSecure := true
+	initialInput := ""
+	chosenSuffix := ".test"
+
+	if existing != nil {
+		scheme, host, err := domain.Parse(existing.Alias)
+		if err == nil {
+			defaultSecure = scheme != "http"
+			initialInput = host
+		} else {
+			initialInput = existing.Alias
+		}
+		chosenSuffix = customSuffix
+	}
+
+	if existing == nil {
+		recs := domain.RecommendedSuffixes()
+		opts := make([]huh.Option[string], 0, len(recs)+1)
+		for _, r := range recs {
+			opts = append(opts, huh.NewOption(fmt.Sprintf("%-22s  %s", r.Label, r.Description), r.Suffix))
+		}
+		opts = append(opts, huh.NewOption("Custom full domain     Enter any hostname yourself", customSuffix))
+
+		suffixForm := huh.NewForm(
+			huh.NewGroup(
+				huh.NewSelect[string]().
+					Title("Choose a domain suffix").
+					Description("Avoid .dev/.app (HSTS preload) and .local on Linux (Avahi/mDNS).").
+					Options(opts...).
+					Value(&chosenSuffix),
+			),
+		).WithTheme(formTheme())
+
+		if err := suffixForm.Run(); err != nil {
+			return "", err
+		}
+	}
+
+	secure := defaultSecure
+	for {
+		var nameInput string
+		var title, desc, placeholder string
+		if chosenSuffix == customSuffix {
+			nameInput = initialInput
+			title = "Domain alias"
+			desc = "Full local hostname without port (e.g. myapp.test, api.anh.go)."
+			placeholder = "myapp.test"
+		} else {
+			nameInput = initialInput
+			title = fmt.Sprintf("Project name (will become <name>%s)", chosenSuffix)
+			desc = "Subdomains are allowed too, e.g. 'api.myapp' -> api.myapp" + chosenSuffix
+			placeholder = "myapp"
+		}
+
+		nameForm := huh.NewForm(
+			huh.NewGroup(
+				huh.NewInput().
+					Title(title).
+					Description(desc).
+					Placeholder(placeholder).
+					Value(&nameInput).
+					Validate(func(s string) error {
+						candidate := buildCandidateHost(s, chosenSuffix, customSuffix)
+						return domain.ValidateAlias(candidate)
+					}),
+				huh.NewConfirm().
+					Title("Serve over HTTPS?").
+					Description("Recommended: localias automatically signs a trusted local TLS cert.").
+					Affirmative("HTTPS (Recommended)").
+					Negative("HTTP only").
+					Value(&secure),
+			),
+		).WithTheme(formTheme())
+
+		if err := nameForm.Run(); err != nil {
+			return "", err
+		}
+
+		candidate := buildCandidateHost(nameInput, chosenSuffix, customSuffix)
+		assessment := domain.Inspect(candidate, env.OS)
+
+		if assessment.Level == domain.AdvisoryWarn || assessment.Level == domain.AdvisoryDanger {
+			warnBanner := warnStyle.Render("! " + assessment.Summary)
+			if assessment.Level == domain.AdvisoryDanger {
+				warnBanner = failStyle.Render("✗ " + assessment.Summary)
+			}
+			fmt.Println()
+			fmt.Println(calloutStyle.Render(warnBanner + "\n" + assessment.Detail))
+
+			useAnyway := false
+			confirmWarn := huh.NewForm(
+				huh.NewGroup(
+					huh.NewConfirm().
+						Title(fmt.Sprintf("Use %q anyway?", assessment.Host)).
+						Affirmative("Yes, keep it").
+						Negative("Pick a different name").
+						Value(&useAnyway),
+				),
+			).WithTheme(formTheme())
+
+			if err := confirmWarn.Run(); err != nil {
+				return "", err
+			}
+			if !useAnyway {
+				initialInput = nameInput
+				continue
+			}
+		}
+
+		return domain.NormalizeAlias(candidate, secure)
+	}
+}
+
+func buildCandidateHost(input string, chosenSuffix string, customSentinel string) string {
+	trimmed := strings.TrimSpace(input)
+	if trimmed == "" || chosenSuffix == customSentinel {
+		return trimmed
+	}
+	// If the user typed the suffix already (or included a scheme), don't double-append.
+	if strings.Contains(trimmed, "://") || strings.HasSuffix(strings.ToLower(trimmed), chosenSuffix) {
+		return trimmed
+	}
+	return trimmed + chosenSuffix
+}
+
+func validatePortString(s string) error {
+	trimmed := strings.TrimSpace(s)
+	if trimmed == "" {
+		return errors.New("port is required")
+	}
+	p, err := strconv.Atoi(trimmed)
+	if err != nil || p < 1 || p > 65535 {
+		return errors.New("enter a valid port number between 1 and 65535")
+	}
+	return nil
+}

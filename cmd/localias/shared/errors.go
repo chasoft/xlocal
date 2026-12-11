@@ -31,7 +31,7 @@ type LocaliasError interface {
 type BindNotAllowedError struct{}
 
 func (BindNotAllowedError) Error() string {
-	return "the server is not allowed to bind to ports 443/80"
+	return "the server is not allowed to bind to ports 443/80 (run `localias setup` or `localias doctor` to grant cap_net_bind_service via sudo setcap)"
 }
 
 func (BindNotAllowedError) Code() string {
