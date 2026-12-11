@@ -27,7 +27,7 @@
   "gopls": {
     "buildFlags": ["-tags", "manual"],
     "formatting.gofumpt": true,
-    "formatting.local": "github.com/peterldowns/example-nix-vscode-golang",
+    "formatting.local": "github.com/chasoft/xlocal",
     "build.directoryFilters": []
   },
   "[go]": {
