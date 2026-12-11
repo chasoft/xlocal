@@ -59,6 +59,35 @@ func TestValidatePortString(t *testing.T) {
 	assert.Error(t, validatePortString("abc"))
 }
 
+func TestManualPortInputStaysVisible(t *testing.T) {
+	t.Parallel()
+
+	val := ""
+	form := huh.NewForm(
+		huh.NewGroup(
+			huh.NewInput().
+				Title("Local target port").
+				Description("Port your dev server listens on (e.g. 5173, 3000). Submit empty or press Esc to go back.").
+				Placeholder("5173").
+				Value(&val).
+				Validate(emptyOrValidate(validatePortString)),
+		),
+	).WithTheme(formTheme()).WithShowHelp(false)
+
+	m := formScreenModel{title: "Add Local Alias", subtitle: "Step 1 · Target Port", form: form}
+	_ = m.Init()
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	m = updated.(formScreenModel)
+
+	for _, r := range []rune{'5', '1', '7', '3'} {
+		updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m = updated.(formScreenModel)
+	}
+
+	assert.Equal(t, "5173", val)
+	assert.True(t, strings.Contains(m.form.View(), "> 5173"))
+}
+
 func TestFormScreenFillsTerminalAndEscGoesBack(t *testing.T) {
 	t.Parallel()
 

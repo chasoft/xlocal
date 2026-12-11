@@ -70,8 +70,15 @@ func (m formScreenModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = msg.Width
 		m.height = msg.Height
 		formW := minInt(78, maxInt(40, m.width-10))
+		// Width first, then let the form remeasure. Otherwise the group's
+		// viewport keeps the height it had before the description wrapped,
+		// and the text field is clipped off the bottom.
 		m.form = m.form.WithWidth(formW)
-		return m, nil
+		updated, cmd := m.form.Update(msg)
+		if f, ok := updated.(*huh.Form); ok {
+			m.form = f
+		}
+		return m, cmd
 
 	case tea.KeyMsg:
 		switch msg.String() {
