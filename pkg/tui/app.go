@@ -34,6 +34,7 @@ const (
 	actionAddAlias
 	actionEditAlias
 	actionRunWizard
+	actionViteConfig
 )
 
 type snapshotMsg struct {
@@ -383,6 +384,13 @@ func (m appModel) handleAliasesKey(key string) (tea.Model, tea.Cmd) {
 				m.toast = "Opened " + url
 				m.toastError = false
 			}
+		}
+	case "v":
+		if len(entries) > 0 {
+			entry := entries[m.aliasCursor]
+			m.editingEntry = &entry
+			m.nextAction = actionViteConfig
+			return m, tea.Quit
 		}
 	}
 	return m, nil
@@ -849,6 +857,7 @@ func (m appModel) renderFooter() string {
 			{"a", "add"},
 			{"e", "edit"},
 			{"d", "delete"},
+			{"v", "vite/astro"},
 			{"s", "start/stop"},
 			{"r", "reload"},
 			{"t", "test"},

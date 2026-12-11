@@ -13,6 +13,7 @@ Use Localias to redirect `https://server.test` &rarr; `http://localhost:3000` in
 - **Interactive All-in-One TUI & Guided Setup Wizard**: run bare `localias` (or `localias setup`) to walk through Linux `setcap`, port discovery, safe domain suffixes, `/etc/hosts` sync, CA trust, and auto-start on boot.
 - **Built-in `localias doctor` & Troubleshooting Guide**: diagnoses `setcap`, ports 80/443 conflicts, `/etc/hosts` drift, root CA status, and upstream ports — with one-key auto-fixes and pre-filled Vite/Astro/Chrome/Firefox fixes.
 - **Auto-start on login/reboot**: `localias service install` configures `systemd` (Linux) or `launchd` (macOS).
+- **Automatic Vite / Astro config updater**: `localias vite [alias] [repo-path]` (or `[v]` in the TUI) detects `vite.config.*` / `astro.config.*`, previews the diff, and safely updates `server.allowedHosts`.
 - Use convenient names, without ports, in your URLs
 - Serve your development website behind TLS, minimizing differences between development and production.
   - No more CORS problems!

@@ -24,6 +24,8 @@ localias setup
 localias doctor
 # Enable auto-start on login/reboot (systemd on Linux, launchd on macOS)
 localias service install
+# Automatically update Vite / Astro server.allowedHosts in a repo
+localias vite anh.go ~/projects/my-app
 
 # Scriptable CLI commands:
 # Add an alias forwarding https://secure.test to http://127.0.0.1:9000

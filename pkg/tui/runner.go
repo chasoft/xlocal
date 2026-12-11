@@ -87,6 +87,21 @@ func RunDashboard(opts AppOptions, initialTab Tab) error {
 			}
 			toast = "✓ Setup wizard completed"
 			toastErr = false
+		case actionViteConfig:
+			if res.editingEntry == nil {
+				continue
+			}
+			vRes, vErr := RunViteConfigFlow(res.editingEntry.Alias, res.editingEntry.Port, "")
+			if vErr != nil {
+				toast = "✗ Vite/Astro config error: " + vErr.Error()
+				toastErr = true
+			} else if vRes.Canceled {
+				toast = "Vite/Astro update canceled"
+				toastErr = false
+			} else {
+				toast = vRes.Message
+				toastErr = false
+			}
 		}
 	}
 }
@@ -119,14 +134,24 @@ func handleAliasFormAction(opts AppOptions, existing *config.Entry) (string, boo
 		verb = "Updated"
 	}
 
+	var statusMsg string
 	if formRes.ApplyNow {
 		if err := runInteractive(sys.SelfCommand(cfg.Path, "start")); err != nil {
 			return fmt.Sprintf("%s %s, but reload failed: %v", verb, formRes.Entry.Alias, err), true
 		}
-		return fmt.Sprintf("✓ %s %s → localhost:%d and reloaded proxy",
-			verb, domain.DisplayURL(formRes.Entry.Alias), formRes.Entry.Port), false
+		statusMsg = fmt.Sprintf("✓ %s %s → localhost:%d and reloaded proxy",
+			verb, domain.DisplayURL(formRes.Entry.Alias), formRes.Entry.Port)
+	} else {
+		statusMsg = fmt.Sprintf("✓ %s %s → localhost:%d (press [r] to reload proxy)",
+			verb, domain.DisplayURL(formRes.Entry.Alias), formRes.Entry.Port)
 	}
 
-	return fmt.Sprintf("✓ %s %s → localhost:%d (press [r] to reload proxy)",
-		verb, domain.DisplayURL(formRes.Entry.Alias), formRes.Entry.Port), false
+	if viteMsg, viteErr := maybeOfferViteConfig(formRes.Entry.Alias, formRes.Entry.Port); viteMsg != "" {
+		if viteErr {
+			return statusMsg + " · " + viteMsg, true
+		}
+		return viteMsg, false
+	}
+
+	return statusMsg, false
 }

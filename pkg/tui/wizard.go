@@ -133,6 +133,13 @@ func RunSetupWizard(opts AppOptions) (bool, error) {
 		}
 		fmt.Println(okStyle.Render(fmt.Sprintf("  ✓ %s %s → localhost:%d", verb, domain.DisplayURL(res.Entry.Alias), res.Entry.Port)))
 
+		// Offer to automatically update Vite / Astro allowedHosts for the newly added alias
+		if viteMsg, viteErr := maybeOfferViteConfig(res.Entry.Alias, res.Entry.Port); viteMsg != "" {
+			if viteErr {
+				fmt.Println(warnStyle.Render("  ! " + viteMsg))
+			}
+		}
+
 		wantAdd = false
 		moreForm := huh.NewForm(
 			huh.NewGroup(
