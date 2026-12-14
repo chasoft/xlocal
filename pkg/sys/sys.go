@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/adrg/xdg"
+	"github.com/alessio/shellescape"
 	"golang.org/x/term"
 
 	"github.com/chasoft/xlocal/pkg/wsl"
@@ -127,7 +129,7 @@ func SetcapCommand(binaryPath string) *exec.Cmd {
 
 // SetcapCommandString returns the human-readable shell command for setting capabilities.
 func SetcapCommandString(binaryPath string) string {
-	return fmt.Sprintf("sudo setcap 'cap_net_bind_service=+ep' %s", binaryPath)
+	return fmt.Sprintf("sudo setcap 'cap_net_bind_service=+ep' %s", shellescape.Quote(binaryPath))
 }
 
 // findAdminBinary searches PATH and common sbin directories for system utilities like getcap/setcap.
@@ -170,15 +172,35 @@ func ReadTailLogs(maxLines int) (string, error) {
 	if path == "" {
 		return "", errors.New("could not resolve daemon log path")
 	}
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return "(no daemon logs yet — start the proxy to generate logs)", nil
 		}
 		return "", err
 	}
+	defer f.Close()
+
+	// Cap read to the trailing 256KB so large log files stay fast and bounded in memory.
+	const maxReadBytes int64 = 256 * 1024
+	truncatedHead := false
+	if info, sErr := f.Stat(); sErr == nil && info.Size() > maxReadBytes {
+		if _, seekErr := f.Seek(info.Size()-maxReadBytes, io.SeekStart); seekErr == nil {
+			truncatedHead = true
+		}
+	}
+
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return "", err
+	}
 	if len(bytes.TrimSpace(data)) == 0 {
 		return "(daemon log is empty)", nil
+	}
+	if truncatedHead {
+		if nl := bytes.IndexByte(data, '\n'); nl != -1 {
+			data = data[nl+1:]
+		}
 	}
 	scanner := bufio.NewScanner(bytes.NewReader(data))
 	// Allow long log lines (up to 512KB)

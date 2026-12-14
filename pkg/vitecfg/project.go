@@ -108,13 +108,16 @@ func InspectProject(dir string) ProjectHint {
 	return hint
 }
 
-// Slugify converts a directory name into a clean lowercase hostname label.
+// Slugify converts a directory name into a clean lowercase hostname label (max 63 chars per RFC 1035).
 func Slugify(name string) string {
 	s := strings.ToLower(strings.TrimSpace(name))
 	s = strings.ReplaceAll(s, "_", "-")
 	s = nonSlugRe.ReplaceAllString(s, "-")
 	s = multiDashRe.ReplaceAllString(s, "-")
 	s = strings.Trim(s, "-")
+	if len(s) > 63 {
+		s = strings.TrimRight(s[:63], "-")
+	}
 	if s == "" {
 		return "app"
 	}

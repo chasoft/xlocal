@@ -61,7 +61,6 @@ func PromptAlias(existing *config.Entry, env sys.EnvInfo, askApply bool) (AliasF
 	if existing != nil {
 		scheme, host, err := domain.Parse(existing.Alias)
 		if err == nil {
-			defaultSecure = scheme != "http"
 			if scheme == "http" {
 				nameInput = "http://" + host
 			} else {

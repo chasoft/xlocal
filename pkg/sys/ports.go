@@ -224,8 +224,8 @@ func CheckPrivilegedPorts(daemonPID int) []PortConflict {
 			if strings.EqualFold(l.Process, "xlocal") {
 				continue
 			}
-			// If daemon is running and ss couldn't read PID (no root), assume xlocal owns 80/443
-			if daemonPID > 0 && l.PID == 0 && l.Process == "" {
+			// If daemon or OS service is running and ss couldn't read PID (no root), assume xlocal owns 80/443
+			if daemonPID != 0 && l.PID == 0 && l.Process == "" {
 				continue
 			}
 			conflicts = append(conflicts, PortConflict{

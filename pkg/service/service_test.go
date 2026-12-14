@@ -16,6 +16,10 @@ func TestRenderSystemdUnit(t *testing.T) {
 
 	unitWithCfg := RenderSystemdUnit("/usr/local/bin/xlocal", "/tmp/my config/xlocal.yaml")
 	assert.True(t, strings.Contains(unitWithCfg, `ExecStart=/usr/local/bin/xlocal --configfile "/tmp/my config/xlocal.yaml" run`))
+
+	unitWithLog := RenderSystemdUnitWithLog("/usr/local/bin/xlocal", "", "/tmp/daemon.log")
+	assert.True(t, strings.Contains(unitWithLog, "StandardOutput=append:/tmp/daemon.log"))
+	assert.True(t, strings.Contains(unitWithLog, "StandardError=append:/tmp/daemon.log"))
 }
 
 func TestRenderLaunchdPlist(t *testing.T) {

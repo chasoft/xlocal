@@ -38,7 +38,7 @@ xlocal link . --alias myapp.go --port 5173 --yes
 	RunE: linkImpl,
 }
 
-func linkImpl(cmd *cobra.Command, args []string) error {
+func linkImpl(_ *cobra.Command, args []string) error {
 	targetDir := "."
 	if len(args) == 1 {
 		targetDir = args[0]
@@ -81,6 +81,10 @@ func linkImpl(cmd *cobra.Command, args []string) error {
 		port = picked.Port
 	}
 
+	if port < 1 || port > 65535 {
+		return fmt.Errorf("invalid port %d: must be between 1 and 65535", port)
+	}
+
 	normAlias, err := domain.NormalizeAlias(alias, !strings.HasPrefix(strings.ToLower(alias), "http://"))
 	if err != nil {
 		return err
@@ -100,7 +104,7 @@ func linkImpl(cmd *cobra.Command, args []string) error {
 	}
 
 	// 2. Sync /etc/hosts & start/reload proxy
-	if err := startImpl(cmd, nil); err != nil {
+	if err := reloadProxy(cfg.Path); err != nil {
 		return err
 	}
 

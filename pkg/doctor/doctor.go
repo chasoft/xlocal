@@ -81,6 +81,10 @@ type Report struct {
 	ConfigPath    string
 	DaemonPID     int
 	ServiceActive bool
+	ServiceInfo   service.Info
+	SetcapOK      bool
+	Upstreams     map[int]bool
+	SyncedHosts   map[string]bool
 	Checks        []Check
 }
 
@@ -121,15 +125,23 @@ func Run(cfg *config.Config, hctl hostctl.Controller) Report {
 		daemonPID = proc.Pid
 	}
 
+	setcapCheck := checkSetcap(env)
+	syncedHosts := SyncedHostsMap(hctl)
+	upstreams := ProbeUpstreams(cfg.Entries, 200*time.Millisecond)
+
 	report := Report{
 		Env:           env,
 		ConfigPath:    cfg.Path,
 		DaemonPID:     daemonPID,
 		ServiceActive: svcInfo.Active,
+		ServiceInfo:   svcInfo,
+		SetcapOK:      setcapCheck.Status == StatusPass,
+		Upstreams:     upstreams,
+		SyncedHosts:   syncedHosts,
 	}
 
 	report.Checks = append(report.Checks,
-		checkSetcap(env),
+		setcapCheck,
 		checkPrivilegedPorts(daemonPID, svcInfo.Active),
 		checkDaemon(daemonPID, svcInfo),
 		checkHostsSync(cfg, hctl),
@@ -137,7 +149,7 @@ func Run(cfg *config.Config, hctl hostctl.Controller) Report {
 		checkFirefoxTrust(),
 		checkAutostart(svcInfo),
 		checkSuffixes(cfg, env),
-		checkUpstreams(cfg),
+		checkUpstreamsWithResults(cfg, upstreams),
 	)
 
 	return report
@@ -448,7 +460,7 @@ func checkSuffixes(cfg *config.Config, env sys.EnvInfo) Check {
 	return c
 }
 
-func checkUpstreams(cfg *config.Config) Check {
+func checkUpstreamsWithResults(cfg *config.Config, results map[int]bool) Check {
 	c := Check{
 		ID:   "upstreams",
 		Name: "Upstream dev server ports",
@@ -460,7 +472,6 @@ func checkUpstreams(cfg *config.Config) Check {
 		return c
 	}
 
-	results := ProbeUpstreams(cfg.Entries, 200*time.Millisecond)
 	var up, down []string
 	for _, e := range cfg.Entries {
 		for _, port := range e.Ports() {

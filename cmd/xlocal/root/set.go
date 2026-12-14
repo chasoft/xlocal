@@ -9,6 +9,7 @@ import (
 
 	"github.com/chasoft/xlocal/cmd/xlocal/shared"
 	"github.com/chasoft/xlocal/pkg/config"
+	"github.com/chasoft/xlocal/pkg/domain"
 )
 
 var setFlags struct { //nolint:gochecknoglobals
@@ -47,7 +48,7 @@ xlocal set --alias example.test --port 9001
 	RunE: setImpl,
 }
 
-func setImpl(cmd *cobra.Command, args []string) error {
+func setImpl(_ *cobra.Command, args []string) error {
 	alias := *setFlags.Alias
 	port := *setFlags.Port
 
@@ -56,17 +57,25 @@ func setImpl(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("invalid arguments: expected [alias] [port]")
 		}
 		alias = args[0]
-		x, err := strconv.ParseInt(args[1], 0, 0)
+		x, err := strconv.Atoi(strings.TrimSpace(args[1]))
 		if err != nil {
 			return fmt.Errorf("failed to parse port: %w", err)
 		}
-		port = int(x)
+		port = x
+	}
+
+	if port < 1 || port > 65535 {
+		return fmt.Errorf("invalid port %d: must be between 1 and 65535", port)
+	}
+
+	// Support shorthand `xlocal set anh.go/api/* 8080`
+	baseAlias, inlinePath := splitAliasPath(alias)
+	if err := domain.ValidateAlias(baseAlias); err != nil {
+		return err
 	}
 
 	cfg := shared.Config()
 
-	// Support shorthand `xlocal set anh.go/api/* 8080`
-	baseAlias, inlinePath := splitAliasPath(alias)
 	if inlinePath != "" {
 		updated := cfg.SetRoute(baseAlias, inlinePath, port)
 		if err := cfg.Save(); err != nil {
@@ -79,7 +88,7 @@ func setImpl(cmd *cobra.Command, args []string) error {
 			}
 		}
 		if *setFlags.Reload {
-			return startImpl(cmd, nil)
+			return reloadProxy(cfg.Path)
 		}
 		return nil
 	}
@@ -120,7 +129,7 @@ func setImpl(cmd *cobra.Command, args []string) error {
 	shared.PrintUpdate(entry, updated)
 
 	if *setFlags.Reload {
-		return startImpl(cmd, nil)
+		return reloadProxy(cfg.Path)
 	}
 	return nil
 }

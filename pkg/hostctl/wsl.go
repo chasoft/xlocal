@@ -1,8 +1,7 @@
 package hostctl
 
 import (
-	"fmt"
-	"os"
+	"strings"
 
 	"github.com/chasoft/xlocal/pkg/wsl"
 )
@@ -15,23 +14,16 @@ type WSLController struct {
 func NewWSLController(name string) *WSLController {
 	x := WSLController{}
 	x.wslIP = wsl.IP()
-	tmpfile, err := os.CreateTemp("", fmt.Sprintf("%s-hosts-*", name))
-	if err != nil {
-		panic(err)
-	}
-	defer tmpfile.Close()
 
 	contents, err := wsl.ReadWindowsHosts()
 	if err != nil {
 		panic(err)
 	}
-	if _, err := tmpfile.Write([]byte(contents)); err != nil {
-		panic(err)
-	}
 	x.FileController = FileController{
-		Path: tmpfile.Name(),
-		Sudo: false,
-		Name: name,
+		Path:  `C:\Windows\System32\drivers\etc\hosts`,
+		Sudo:  false,
+		Name:  name,
+		lines: Parse(strings.NewReader(contents)),
 	}
 	return &x
 }
@@ -53,12 +45,12 @@ func (w *WSLController) Clear() error {
 }
 
 func (w *WSLController) Apply() (bool, error) {
-	changes, err := w.FileController.Apply()
+	changes, err := w.FileController.applyInMemory()
 	if err != nil {
 		return false, err
 	}
 	if changes {
-		return true, wsl.WriteWindowsHostsFromFile(w.FileController.Path)
+		return true, wsl.WriteWindowsHosts(asFile(w.FileController.lines))
 	}
 	return false, nil
 }

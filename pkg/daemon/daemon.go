@@ -19,12 +19,14 @@ import (
 // reload the server with a new configuration or stop the servers and exit the
 // daemon.
 func Start(cfg *config.Config) error {
-	if err := Kill(); err != nil {
-		return err
-	}
-	instance := &server.Server{Config: cfg}
-	if err := instance.Start(); err != nil {
-		return err
+	if !godaemon.WasReborn() {
+		// Validate config before forking so errors surface immediately to the caller.
+		if _, _, err := cfg.CaddyJSON(); err != nil {
+			return err
+		}
+		if err := Kill(); err != nil {
+			return err
+		}
 	}
 	cntxt := daemonContext()
 	proc, err := cntxt.Reborn()
@@ -35,12 +37,17 @@ func Start(cfg *config.Config) error {
 	if proc != nil {
 		return nil
 	}
-	// child (daemon) process, after fork succeeds. the caddy/mdns servers are
-	// started and already running; just need to run until
-	// sigint/sigterm/sigabrt. waiting on the channel is cheaper than
-	// spinlocking and more correct, too.
+	defer func() {
+		_ = cntxt.Release()
+	}()
+	// child (daemon) process: start Caddy & mDNS here so the parent never
+	// races on ports 80/443, then wait for an exit signal.
+	instance := &server.Server{Config: cfg}
+	if err := instance.Start(); err != nil {
+		return err
+	}
 	server.WaitForExitSignal()
-	return cntxt.Release()
+	return instance.Stop()
 }
 
 // Status will determine whether or not the daemon process is running. If it is,

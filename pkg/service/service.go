@@ -85,11 +85,65 @@ func Uninstall() error {
 	}
 }
 
+// Start starts an installed OS auto-start service.
+func Start() error {
+	switch runtime.GOOS {
+	case "linux":
+		if out, err := exec.Command("systemctl", "--user", "start", systemdUnitName).CombinedOutput(); err != nil {
+			return fmt.Errorf("systemctl start failed: %w: %s", err, strings.TrimSpace(string(out)))
+		}
+		return nil
+	case "darwin":
+		return startLaunchd()
+	default:
+		return fmt.Errorf("auto-start service is not supported on %s", runtime.GOOS)
+	}
+}
+
+// Stop stops a running OS auto-start service without uninstalling it.
+func Stop() error {
+	switch runtime.GOOS {
+	case "linux":
+		if out, err := exec.Command("systemctl", "--user", "stop", systemdUnitName).CombinedOutput(); err != nil {
+			return fmt.Errorf("systemctl stop failed: %w: %s", err, strings.TrimSpace(string(out)))
+		}
+		return nil
+	case "darwin":
+		return stopLaunchd()
+	default:
+		return fmt.Errorf("auto-start service is not supported on %s", runtime.GOOS)
+	}
+}
+
+// Restart restarts an installed OS auto-start service to pick up config changes.
+func Restart() error {
+	switch runtime.GOOS {
+	case "linux":
+		if out, err := exec.Command("systemctl", "--user", "restart", systemdUnitName).CombinedOutput(); err != nil {
+			return fmt.Errorf("systemctl restart failed: %w: %s", err, strings.TrimSpace(string(out)))
+		}
+		return nil
+	case "darwin":
+		return restartLaunchd()
+	default:
+		return fmt.Errorf("auto-start service is not supported on %s", runtime.GOOS)
+	}
+}
+
 // RenderSystemdUnit returns the systemd user unit file content for xlocal.
 func RenderSystemdUnit(exePath string, configFile string) string {
+	return RenderSystemdUnitWithLog(exePath, configFile, "")
+}
+
+// RenderSystemdUnitWithLog returns the systemd user unit file content, optionally appending logs to logPath.
+func RenderSystemdUnitWithLog(exePath string, configFile string, logPath string) string {
 	execStart := quoteSystemdArg(exePath) + " run"
 	if configFile != "" {
 		execStart = quoteSystemdArg(exePath) + " --configfile " + quoteSystemdArg(configFile) + " run"
+	}
+	logLines := ""
+	if logPath != "" {
+		logLines = fmt.Sprintf("StandardOutput=append:%s\nStandardError=append:%s\n", logPath, logPath)
 	}
 	return fmt.Sprintf(`[Unit]
 Description=xlocal local HTTPS reverse proxy
@@ -99,12 +153,12 @@ Wants=network-online.target
 [Service]
 Type=simple
 ExecStart=%s
-Restart=on-failure
+%sRestart=on-failure
 RestartSec=3
 
 [Install]
 WantedBy=default.target
-`, execStart)
+`, execStart, logLines)
 }
 
 func quoteSystemdArg(s string) string {
@@ -219,7 +273,11 @@ func installSystemd(exePath string, configFile string, startNow bool) error {
 	if err := os.MkdirAll(filepath.Dir(unitPath), 0o755); err != nil {
 		return fmt.Errorf("failed to create systemd user dir: %w", err)
 	}
-	unit := RenderSystemdUnit(exePath, configFile)
+	logPath := sys.DaemonLogPath()
+	if logPath != "" {
+		_ = os.MkdirAll(filepath.Dir(logPath), 0o755)
+	}
+	unit := RenderSystemdUnitWithLog(exePath, configFile, logPath)
 	if err := os.WriteFile(unitPath, []byte(unit), 0o644); err != nil {
 		return fmt.Errorf("failed to write %s: %w", unitPath, err)
 	}
@@ -318,4 +376,41 @@ func uninstallLaunchd() error {
 		return fmt.Errorf("failed to remove %s: %w", plistPath, err)
 	}
 	return nil
+}
+
+func startLaunchd() error {
+	plistPath, err := launchdPlistPath()
+	if err != nil {
+		return err
+	}
+	guiDomain := "gui/" + strconv.Itoa(os.Getuid())
+	target := guiDomain + "/" + launchdLabel
+	if err := exec.Command("launchctl", "kickstart", "-k", target).Run(); err == nil {
+		return nil
+	}
+	if out, err := exec.Command("launchctl", "bootstrap", guiDomain, plistPath).CombinedOutput(); err != nil {
+		if out2, err2 := exec.Command("launchctl", "load", "-w", plistPath).CombinedOutput(); err2 != nil {
+			return fmt.Errorf("launchctl start failed: %w (%s / %s)", err, strings.TrimSpace(string(out)), strings.TrimSpace(string(out2)))
+		}
+	}
+	return nil
+}
+
+func stopLaunchd() error {
+	plistPath, err := launchdPlistPath()
+	if err != nil {
+		return err
+	}
+	guiDomain := "gui/" + strconv.Itoa(os.Getuid())
+	if out, err := exec.Command("launchctl", "bootout", guiDomain, plistPath).CombinedOutput(); err != nil {
+		if out2, err2 := exec.Command("launchctl", "unload", plistPath).CombinedOutput(); err2 != nil {
+			return fmt.Errorf("launchctl stop failed: %w (%s / %s)", err, strings.TrimSpace(string(out)), strings.TrimSpace(string(out2)))
+		}
+	}
+	return nil
+}
+
+func restartLaunchd() error {
+	_ = stopLaunchd()
+	return startLaunchd()
 }

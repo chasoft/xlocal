@@ -21,7 +21,7 @@ var removeCmd = &cobra.Command{ //nolint:gochecknoglobals
 	RunE:    removeImpl,
 }
 
-func removeImpl(cmd *cobra.Command, aliases []string) error {
+func removeImpl(_ *cobra.Command, aliases []string) error {
 	cfg := shared.Config()
 	removed := cfg.Remove(aliases...)
 	if err := cfg.Save(); err != nil {
@@ -36,7 +36,7 @@ func removeImpl(cmd *cobra.Command, aliases []string) error {
 		)
 	}
 	if *removeFlags.Reload {
-		return startImpl(cmd, nil)
+		return reloadProxy(cfg.Path)
 	}
 	return nil
 }

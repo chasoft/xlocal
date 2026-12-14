@@ -301,7 +301,7 @@ func (c Config) CaddyJSON() ([]byte, []caddyconfig.Warning, error) {
 	caddyfile := c.Caddyfile()
 	cfgAdapter := caddyconfig.GetAdapter("caddyfile")
 	if cfgAdapter == nil {
-		return nil, nil, fmt.Errorf("failed to load caddyfile adapater")
+		return nil, nil, fmt.Errorf("failed to load caddyfile adapter")
 	}
 	cfgJSON, warnings, err := cfgAdapter.Adapt([]byte(caddyfile), map[string]any{
 		"filename": "Caddyfile",

@@ -142,28 +142,19 @@ func (m appModel) refreshCmd() tea.Cmd {
 		if err != nil {
 			return snapshotMsg{err: err}
 		}
-		env := sys.DetectEnv()
 		hctl := m.opts.HostController()
 		report := doctor.Run(cfg, hctl)
-		upstreams := doctor.ProbeUpstreams(cfg.Entries, 200*time.Millisecond)
-		syncedHosts := doctor.SyncedHostsMap(hctl)
-		svcInfo := service.Status()
-		setcapOK := true
-		if sys.NeedsSetcap(env) {
-			ok, _, _ := sys.HasBindCapability(env.ExecutablePath)
-			setcapOK = ok
-		}
-		topics := doctor.TroubleshootingTopics(cfg, env)
+		topics := doctor.TroubleshootingTopics(cfg, report.Env)
 		logs, _ := sys.ReadTailLogs(300)
 
 		return snapshotMsg{
 			cfg:         cfg,
-			env:         env,
+			env:         report.Env,
 			report:      report,
-			upstreams:   upstreams,
-			syncedHosts: syncedHosts,
-			svcInfo:     svcInfo,
-			setcapOK:    setcapOK,
+			upstreams:   report.Upstreams,
+			syncedHosts: report.SyncedHosts,
+			svcInfo:     report.ServiceInfo,
+			setcapOK:    report.SetcapOK,
 			topics:      topics,
 			logs:        logs,
 		}
@@ -466,8 +457,8 @@ func (m appModel) deleteSelectedAlias() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.clampCursors()
-	// If daemon is running, reload so /etc/hosts & Caddy drop the removed alias immediately.
-	if m.report.DaemonPID > 0 {
+	// If proxy is running (daemon or OS service), reload so /etc/hosts & Caddy drop the removed alias immediately.
+	if m.report.DaemonPID > 0 || m.report.ServiceActive {
 		return m.execSelf(fmt.Sprintf("Removed %s & reloaded proxy", target.Alias), "start")
 	}
 	m.toast = fmt.Sprintf("✓ Removed %s from config", target.Alias)
@@ -486,7 +477,7 @@ func (m appModel) toggleDaemon() (tea.Model, tea.Cmd) {
 	}
 	if m.report.ServiceActive {
 		return m, func() tea.Msg {
-			if err := service.Uninstall(); err != nil {
+			if err := service.Stop(); err != nil {
 				return toastMsg{text: "Failed to stop service: " + err.Error(), isError: true}
 			}
 			return toastMsg{text: "✓ Stopped auto-start service"}

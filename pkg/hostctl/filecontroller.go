@@ -2,7 +2,6 @@ package hostctl
 
 import (
 	"fmt"
-	"io"
 	"os/exec"
 	"strings"
 )
@@ -92,7 +91,7 @@ func (c *FileController) List() (map[string][]*Line, error) {
 	}, nil
 }
 
-func (c *FileController) Apply() (bool, error) {
+func (c *FileController) applyInMemory() (bool, error) {
 	if err := c.read(); err != nil {
 		return false, err
 	}
@@ -129,8 +128,13 @@ func (c *FileController) Apply() (bool, error) {
 		result = append(result, l)
 	}
 	c.lines = result
-	if !changed {
-		return false, nil
+	return changed, nil
+}
+
+func (c *FileController) Apply() (bool, error) {
+	changed, err := c.applyInMemory()
+	if err != nil || !changed {
+		return false, err
 	}
 	return true, c.save()
 }
@@ -145,17 +149,7 @@ func (c *FileController) save() error {
 	} else {
 		cmd = exec.Command("tee", c.Path)
 	}
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return err
-	}
-	go func() {
-		defer stdin.Close()
-		_, err = io.WriteString(stdin, asFile(c.lines))
-		if err != nil {
-			panic(err)
-		}
-	}()
+	cmd.Stdin = strings.NewReader(asFile(c.lines))
 	if errtxt, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("failed to save file %s: %w: %s", c.Path, err, errtxt)
 	}

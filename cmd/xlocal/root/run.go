@@ -43,7 +43,7 @@ func runImpl(_ *cobra.Command, _ []string) error {
 	}
 	// Loop and run until sigint/sigterm/sigabrt
 	server.WaitForExitSignal()
-	return nil
+	return instance.Stop()
 }
 
 func init() {
