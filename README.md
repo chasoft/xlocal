@@ -39,6 +39,24 @@ The original `localias` nailed the core proxy, but getting a real dev setup work
 
 ## Install & Build
 
+### Option 1: Install via npm (prebuilt binary)
+
+Requires **Node.js 18+** (macOS or Linux/WSL2, `x64` or `arm64`). Downloads the matching prebuilt Go binary from GitHub Releases during `postinstall` with SHA-256 verification:
+
+```bash
+npm install -g xlocal-cli
+# or run without installing globally:
+npx xlocal-cli
+```
+
+Then launch the guided setup (on Linux, the setup wizard will offer to run `sudo setcap` for ports `80`/`443`):
+
+```bash
+xlocal
+```
+
+### Option 2: Build from source
+
 Requires **Go 1.24+** and `make` (Linux, macOS, or WSL2).
 
 ```bash

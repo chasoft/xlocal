@@ -35,3 +35,8 @@ dist/
 build/
 lib/
 *.a
+
+# npm wrapper package
+npm/vendor/
+npm/node_modules/
+npm/*.tgz
